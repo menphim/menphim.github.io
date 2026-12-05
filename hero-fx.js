@@ -329,6 +329,9 @@ const setupLidar = async () => {
   const hero = $('.hero');
   const labelLayer = $('.lidar-labels');
   if (!canvas || !hero) return;
+  // style.css を読み込めなかったときは始めない。キャンバスの表示の大きさを CSS が決めていないと、
+  // 描画用の大きさを合わせるたびに表示の大きさも変わり、際限なく大きくなって本文を押し出す
+  if (getComputedStyle(canvas).position !== 'absolute') return;
 
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const small = window.innerWidth < 920;
