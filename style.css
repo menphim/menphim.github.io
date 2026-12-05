@@ -583,6 +583,7 @@ a {
 
 .hero.lab-on .lab {
   pointer-events: auto;
+  touch-action: manipulation; /* ボタンを続けて押しても、画面が拡大されないようにする */
 }
 
 .hero.lab-on .lidar {
@@ -762,8 +763,7 @@ a {
   border-top: 1px solid var(--line);
 }
 
-.lab-foot a {
-  margin-left: auto;
+.lab-src {
   font-family: var(--mono);
   font-size: 0.68rem;
   color: var(--muted);
@@ -771,14 +771,28 @@ a {
   text-underline-offset: 3px;
 }
 
-.lab-foot a:hover {
+.lab-src:hover {
   color: var(--text);
+}
+
+.lab-foot .lab-src {
+  margin-left: auto;
+}
+
+/* 内訳の下に置くほうのリンクは、小さい画面だけで使う */
+.lab-detail .lab-src {
+  display: none;
 }
 
 .lab-about {
   margin: 10px 0 0;
   font-size: 0.68rem;
   color: var(--faint);
+}
+
+/* 内訳を開閉するボタン。小さい画面だけで使う（広い画面では内訳を常に出している） */
+.lab-more {
+  display: none;
 }
 
 .kicker {
@@ -2444,5 +2458,190 @@ a {
 
   .site-footer {
     margin-top: 100px;
+  }
+}
+
+/* ---------- 小さい画面の操作モード ----------
+   縦向きのスマホと、横向きで高さのない画面。パネルを下端の薄い帯にして、点群を操作する場所を空ける。
+   帯には操作に使うものだけを並べ、処理の内訳は「詳細」を押したときだけ開く（hero-fx.js が .more を付ける） */
+@media (max-width: 700px), (max-height: 560px) {
+  .hero.lab-on {
+    min-height: 100svh;
+  }
+
+  .hero.lab-on .hero-main {
+    padding: 12px 0;
+  }
+
+  .hero.lab-on .stats {
+    display: none;
+  }
+
+  /* 長押ししても、選択やメニューが出ないようにする */
+  .hero.lab-on .lidar {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .lab {
+    position: relative;
+    width: 100%;
+    padding: 10px 12px;
+  }
+
+  .lab-head {
+    margin: 0;
+  }
+
+  .lab-title,
+  .lab-kicker,
+  .lab-lead,
+  .lab-about,
+  .lab-row .lab-label,
+  .lab-foot .lab-src,
+  .lab:not(.more) .lab-detail {
+    display: none;
+  }
+
+  /* 開いた内訳は、長くなりすぎないよう中だけスクロールさせる */
+  .lab-detail {
+    max-height: 38svh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .lab-stages {
+    margin-bottom: 4px;
+    font-size: 0.76rem;
+  }
+
+  .lab-stages li {
+    padding: 1px 0;
+  }
+
+  .lab-stages li:first-child {
+    border-top: 0;
+  }
+
+  .lab-detail .lab-src {
+    display: block;
+    width: fit-content;
+    margin: 0 0 8px auto;
+  }
+
+  .lab-row {
+    margin-bottom: 6px;
+  }
+
+  .seg button,
+  .lab .chip-btn {
+    padding: 8px 9px;
+    font-size: 0.7rem;
+    white-space: nowrap;
+  }
+
+  /* 操作の選択は横いっぱいに広げて、指で押しやすくする */
+  .lab-tools .seg {
+    display: flex;
+    flex: 1;
+  }
+
+  .lab-tools .seg button {
+    flex: 1 1 auto;
+    padding: 10px clamp(4px, 0.9vw, 10px);
+    text-align: center;
+  }
+
+  .lab-hint {
+    margin-bottom: 6px;
+    font-size: 0.7rem;
+  }
+
+  /* 下の段: 左にボタン、右端に「閉じる」 */
+  .lab-foot {
+    padding: 0 40px 0 0;
+    border-top: 0;
+  }
+
+  .lab-more {
+    display: inline-block;
+  }
+
+  .lab-more::after {
+    content: ' ▾';
+  }
+
+  .lab-more[aria-expanded='true']::after {
+    content: ' ▴';
+  }
+
+  /* 「閉じる」は ✕ だけにする（文字は読み上げ用に残す） */
+  #lab-close {
+    position: absolute;
+    right: 12px;
+    bottom: 10px;
+    width: 34px;
+    padding-left: 0;
+    padding-right: 0;
+    text-align: center;
+  }
+
+  #lab-close span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* 横向きで高さのない画面: 2 列に並べて、帯をさらに薄くする
+     操作の選択 | 色分け
+     説明       | ボタン */
+@media (max-height: 560px) and (orientation: landscape) and (min-width: 660px) {
+  .hero.lab-on .lab {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 14px;
+    align-items: center;
+  }
+
+  .lab-head,
+  .lab-detail {
+    grid-column: 1 / -1;
+  }
+
+  /* 内訳は 01–03 と 04–合計 の 2 列にする */
+  .lab-stages {
+    display: grid;
+    grid-auto-flow: column;
+    grid-template-rows: repeat(3, auto);
+    column-gap: 28px;
+  }
+
+  .lab-stages li:nth-child(4) {
+    border-top: 0;
+  }
+
+  .lab-tools {
+    grid-area: 3 / 1;
+  }
+
+  .lab-views {
+    grid-area: 3 / 2;
+    justify-content: flex-end;
+  }
+
+  .lab-hint {
+    grid-area: 4 / 1;
+    margin-bottom: 0;
+  }
+
+  .lab-foot {
+    grid-area: 4 / 2;
+    justify-content: flex-end;
   }
 }

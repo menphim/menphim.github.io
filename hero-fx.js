@@ -606,16 +606,34 @@ const setupLidar = async () => {
   };
   applyTheme();
 
-  // 文字が左にあるので、広い画面ではシーンの中心を右に寄せる。
-  // 狭い画面の操作モードでは、下にパネルが来るので上に寄せる
+  // シーンの中心をどこに置くか。
+  // 広い画面は文字やパネルが左にあるので、右に寄せる。
+  // 操作パネルが下端に横いっぱいの帯で付いているとき（狭い画面・高さのない画面）は、
+  // 上の HUD と帯の間の中央に置く。帯の高さは「詳細」の開閉で変わるので、実際の位置から求める
+  const heroTop = $('.hero-top');
+  let wasShort = false;
   const resize = () => {
     const w = canvas.clientWidth;
     const h = canvas.clientHeight;
     if (!w || !h) return;
+    // 操作中に画面の向きを変えたら、距離を取り直す
+    const short = h < 520;
+    if (labOn && short !== wasShort) orbit.dist = labDist();
+    wasShort = short;
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
-    if (w >= 920) camera.setViewOffset(w, h, -w * 0.17, h * 0.03, w, h);
-    else camera.setViewOffset(w, h, 0, labOn ? h * 0.2 : -h * 0.12, w, h);
+    let ox = 0;
+    let oy = -h * 0.12;
+    const dock = labOn && lab ? lab.getBoundingClientRect() : null;
+    if (dock && dock.width > w * 0.6) {
+      const c = canvas.getBoundingClientRect();
+      const top = heroTop ? heroTop.getBoundingClientRect().bottom - c.top : 0;
+      oy = h / 2 - (top + dock.top - c.top) / 2;
+    } else if (w >= 920) {
+      ox = -w * 0.17;
+      oy = h * 0.03;
+    }
+    camera.setViewOffset(w, h, ox, oy, w, h);
     camera.updateProjectionMatrix();
     mat.uniforms.uScale.value = Math.min(h, 980) * 0.055;
     measureBlocked();
@@ -623,7 +641,9 @@ const setupLidar = async () => {
 
   // ----- 視点。ふだんは自動でゆっくり動き、操作モードではドラッグで回す -----
   const view = { az: 0.42, el: 0.47, dist: small ? 40 : 33, x: 0, z: 0 }; // いま描いている視点
-  const orbit = { az: 0.42, el: 0.47, dist: small ? 36 : 30 }; // 操作モードで指定された視点
+  // 操作モードを開いたときの距離。高さのない画面（横向きのスマホ）は、近づけないと小さすぎて押せない
+  const labDist = () => (canvas.clientHeight < 520 ? 22 : small ? 36 : 30);
+  const orbit = { az: 0.42, el: 0.47, dist: labDist() }; // 操作モードで指定された視点
   const pointer = { x: 0, y: 0, tx: 0, ty: 0 };
   if (!reduce) {
     hero.addEventListener('pointermove', (e) => {
@@ -766,22 +786,38 @@ const setupLidar = async () => {
   };
 
   // ----- 操作モードの UI -----
+  // 指で操作する画面では「クリック」を「タップ」と書く
+  const coarse = window.matchMedia('(hover: none) and (pointer: coarse)').matches;
+  const HINT = coarse ? 'lab.tap.hint' : 'lab.hint';
   const hint = $('#lab-hint');
   let hintTimer = 0;
   const flashHint = (key) => {
     if (!hint) return;
     hint.dataset.i18n = key;
     hint.innerHTML = tr(key);
-    hint.classList.toggle('warn', key !== 'lab.hint');
+    hint.classList.toggle('warn', key !== HINT);
     clearTimeout(hintTimer);
-    if (key !== 'lab.hint') hintTimer = setTimeout(() => flashHint('lab.hint'), 2400);
+    if (key !== HINT) hintTimer = setTimeout(() => flashHint(HINT), 2400);
   };
+  if (coarse) {
+    flashHint(HINT);
+    const label = $('.lab-tools .lab-label');
+    if (label) {
+      label.dataset.i18n = 'lab.tap.tool';
+      label.innerHTML = tr('lab.tap.tool');
+    }
+  }
   const press = (buttons, active) => buttons.forEach((b) => b.setAttribute('aria-pressed', String(b === active)));
   const setCost = (on) => {
     costOn = on;
     costPlane.visible = on;
     sim.show_costmap(on ? 1 : 0);
     $('#lab-cost')?.setAttribute('aria-pressed', String(on));
+  };
+  const more = $('#lab-more');
+  const setMore = (on) => {
+    lab?.classList.toggle('more', on);
+    more?.setAttribute('aria-expanded', String(on));
   };
   const setLab = (on) => {
     labOn = on;
@@ -790,12 +826,14 @@ const setupLidar = async () => {
     if (on) {
       orbit.az = view.az;
       orbit.el = view.el;
+      orbit.dist = labDist();
       hero.scrollIntoView({ block: 'start' });
     } else {
       // 閉じたら、表示を元に戻してロボットを最初の位置へ帰す
       mat.uniforms.uMode.value = 0;
       press([...document.querySelectorAll('[data-view]')], $('[data-view="0"]'));
       setCost(false);
+      setMore(false);
       sim.set_goal(0, 0);
     }
     hudAt = 0;
@@ -824,6 +862,11 @@ const setupLidar = async () => {
       })
     );
     $('#lab-cost')?.addEventListener('click', () => setCost(!costOn));
+    more?.addEventListener('click', () => {
+      setMore(!lab.classList.contains('more'));
+      resize(); // 帯の高さが変わるので、シーンの中心を置き直す
+      if (!raf) render();
+    });
     $('#lab-zoom-in')?.addEventListener('click', () => (orbit.dist = clamp(orbit.dist * 0.8, 12, 60)));
     $('#lab-zoom-out')?.addEventListener('click', () => (orbit.dist = clamp(orbit.dist * 1.25, 12, 60)));
     $('#lab-reset')?.addEventListener('click', () => {
@@ -856,17 +899,26 @@ const setupLidar = async () => {
       pingT = 0;
     };
 
-    // ドラッグで視点を回す。ほとんど動かさずに離したらクリックとして扱う。2 本指は拡大・縮小
+    // ドラッグで視点を回す。押した位置からほとんど動かさずに離したら、クリック（タップ）として扱う。
+    // 指は押している間に数ピクセル揺れるので、マウスより遊びを大きく取る。2 本指は拡大・縮小
     const touches = new Map();
-    let moved = 0;
+    const slop = (e) => (e.pointerType === 'mouse' ? 5 : 12);
+    let travel = 0; // 押した位置から最も離れたときの距離
+    let multi = false; // 2 本指の操作が混ざったら、離してもクリックにしない
     let pinch = 0;
     canvas.addEventListener('pointerdown', (e) => {
       if (!labOn) return;
+      if (e.isPrimary) touches.clear(); // 離した通知が届かなかった指が残っていても、ここでやり直す
       try {
         canvas.setPointerCapture(e.pointerId);
       } catch (err) {}
-      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      moved = touches.size > 1 ? 99 : 0;
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY });
+      if (touches.size === 1) {
+        travel = 0;
+        multi = false;
+      } else {
+        multi = true;
+      }
       pinch = 0;
     });
     canvas.addEventListener('pointermove', (e) => {
@@ -883,14 +935,14 @@ const setupLidar = async () => {
         pinch = d;
         return;
       }
-      moved += Math.abs(dx) + Math.abs(dy);
-      if (moved < 6) return;
+      travel = Math.max(travel, Math.hypot(p.x - p.sx, p.y - p.sy));
+      if (travel < slop(e)) return;
       orbit.az += dx * 0.006;
       orbit.el = clamp(orbit.el + dy * 0.005, 0.16, 1.4);
     });
     const release = (e) => {
       if (!touches.delete(e.pointerId) || !labOn) return;
-      if (e.type === 'pointerup' && moved < 6) act(e);
+      if (e.type === 'pointerup' && !multi && travel < slop(e)) act(e);
     };
     canvas.addEventListener('pointerup', release);
     canvas.addEventListener('pointercancel', release);
