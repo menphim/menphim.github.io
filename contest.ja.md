@@ -2,8 +2,9 @@
 
 ## レーティング
 * [Kaggle](https://www.kaggle.com/menphim)：Competitions Expert
-* [AtCoder](https://atcoder.jp/users/menphim)：水色（アルゴリズム、最高レーティング 1339）
 * SIGNATE：Expert（最高順位 303）
+* [AtCoder アルゴリズム](https://atcoder.jp/users/menphim)：水色（最高レーティング 1339、最高パフォーマンス 1878）
+* [AtCoder ヒューリスティック](https://atcoder.jp/users/menphim?contestType=heuristic)：緑（最高レーティング 996、参加2回の暫定値、最高パフォーマンス 1833（With AI 部門））
 
 ## データサイエンス
 * 158位（銀）：Kaggle ARC Prize 2026 - ARC-AGI-2（2026、3,543チーム）
@@ -27,6 +28,7 @@
 * 182位：CODE FESTIVAL 2014 本戦
 
 ## ヒューリスティック
+* 92位：HACK TO THE FUTURE 2027（AtCoder Heuristic Contest 074）With AI 部門（2026、参加者601名）
 * 82位：CODE RUNNER 2015 本戦
 * 79位：CODE RUNNER 2014 本戦
 

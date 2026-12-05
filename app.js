@@ -746,6 +746,8 @@ const RATING_COLORS = {
 
 const buildRatings = (items) => {
   const ul = el('ul', 'ratings');
+  // 4 件のときは 2 列 × 2 段に並べる（3 列のままだと 1 件だけ次の段に残る）
+  if (items.length === 4) ul.classList.add('cols-2');
   items.forEach((r, i) => {
     const li = el('li', 'rating reveal');
     li.style.setProperty('--d', `${i * 0.06}s`);

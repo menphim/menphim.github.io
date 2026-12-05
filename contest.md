@@ -2,8 +2,9 @@
 
 ## Ratings
 * [Kaggle](https://www.kaggle.com/menphim): Competitions Expert
-* [AtCoder](https://atcoder.jp/users/menphim): Cyan (Algorithm, max rating 1339)
 * SIGNATE: Expert (best rank 303)
+* [AtCoder Algorithm](https://atcoder.jp/users/menphim): Cyan (max rating 1339, best performance 1878)
+* [AtCoder Heuristic](https://atcoder.jp/users/menphim?contestType=heuristic): Green (max rating 996, provisional after 2 rated contests, best performance 1833 (With AI division))
 
 ## Data Science
 * 158th (Silver) place in Kaggle ARC Prize 2026 - ARC-AGI-2 (2026, 3,543 teams)
@@ -27,6 +28,7 @@
 * 182nd place in CODE FESTIVAL 2014 Final
 
 ## Heuristic
+* 92nd place in HACK TO THE FUTURE 2027 (AtCoder Heuristic Contest 074), With AI division (2026, 601 participants)
 * 82nd place in CODE RUNNER 2015 Final
 * 79th place in CODE RUNNER 2014 Final
 

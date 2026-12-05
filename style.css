@@ -1966,6 +1966,22 @@ a {
   border-left: 0;
 }
 
+/* 4 件のとき（app.js が .cols-2 を付ける）: 2 列 × 2 段。狭い画面では下の指定で 1 列になる */
+@media (min-width: 701px) {
+  .ratings.cols-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ratings.cols-2 .rating:nth-child(odd) {
+    padding-left: 0;
+    border-left: 0;
+  }
+
+  .ratings.cols-2 .rating:nth-child(n + 3) {
+    border-top: 1px solid var(--line);
+  }
+}
+
 .rating-name {
   font-family: var(--mono);
   font-size: 0.68rem;
