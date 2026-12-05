@@ -16,7 +16,8 @@ pub const LETHAL: u8 = 255;
 pub fn cell_of(x: f32, z: f32) -> Option<usize> {
     let ix = ((x - ORIGIN) / CELL).floor();
     let iz = ((z - ORIGIN) / CELL).floor();
-    if ix < 0.0 || iz < 0.0 || ix >= N as f32 || iz >= N as f32 {
+    // NaN は比較がすべて偽になるので、範囲の内側であることを確かめる形にする
+    if !(ix >= 0.0 && iz >= 0.0 && ix < N as f32 && iz < N as f32) {
         return None;
     }
     Some(iz as usize * N + ix as usize)

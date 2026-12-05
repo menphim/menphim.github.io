@@ -186,6 +186,9 @@ impl World {
 
     /// 歩行者を追加する。置けない場所なら false。
     pub fn add_walker(&mut self, x: f32, z: f32) -> bool {
+        if !(x.is_finite() && z.is_finite()) {
+            return false;
+        }
         if self.walkers.len() >= MAX_WALKERS || self.clearance(x, z) < 0.5 || (x * x + z * z).sqrt() > 22.0 {
             return false;
         }
@@ -200,6 +203,9 @@ impl World {
     /// 障害物（箱）を置く。置けない場所なら false。
     pub fn add_obstacle(&mut self, x: f32, z: f32) -> bool {
         const HALF: f32 = 0.6;
+        if !(x.is_finite() && z.is_finite()) {
+            return false;
+        }
         if self.user_boxes >= MAX_USER_BOXES || (x * x + z * z).sqrt() > 22.0 || x < -16.0 {
             return false;
         }
@@ -277,8 +283,15 @@ impl World {
                 }
             }
             let (ex, ez) = (self.ego.x, self.ego.z);
-            let others: Vec<(f32, f32)> =
-                self.walkers.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, o)| (o.x, o.z)).collect();
+            // 他の歩行者の位置。毎回ヒープに確保しないよう、固定長の配列に写す
+            let mut others = [(0.0f32, 0.0f32); MAX_WALKERS];
+            let mut n_others = 0;
+            for (j, o) in self.walkers.iter().enumerate() {
+                if j != i && n_others < MAX_WALKERS {
+                    others[n_others] = (o.x, o.z);
+                    n_others += 1;
+                }
+            }
             let w = &mut self.walkers[i];
             if w.path.len() < 2 {
                 w.vx *= 0.8;
@@ -311,7 +324,7 @@ impl World {
                 }
             };
             push(ex, ez, 1.9, 2.4);
-            for (ox, oz) in others {
+            for &(ox, oz) in &others[..n_others] {
                 push(ox, oz, 1.5, 2.0);
             }
             let s = wx.hypot(wz);

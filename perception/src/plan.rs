@@ -90,10 +90,16 @@ impl Planner {
     }
 
     pub fn set_goal(&mut self, x: f32, z: f32) -> bool {
-        if x.hypot(z) > ARENA_R - 0.5 {
+        // NaN は比較がすべて偽になるので、範囲の内側であることを確かめる形にする
+        if !(x.hypot(z) <= ARENA_R - 0.5) {
             return false;
         }
         self.goal = Some([x, z]);
+        // 前の目的地への経路は捨てる。残しておくと、次のスキャンで引き直すまでの間、
+        // 前の経路の終点に着いているかどうかで新しい目的地の到着を判定してしまう
+        self.path.clear();
+        self.partial = false;
+        self.seg = 0;
         self.since_plan = REPLAN_EVERY; // 次のスキャンですぐに経路を引く
         self.state = DRIVING;
         true

@@ -1,6 +1,9 @@
 /* =========================================================
    Theme tokens
    ライムは検出枠の色。塗り（--accent）と文字色（--accent-text）を分けて持つ。
+   ボタンなどの塗りつぶし（--ui-fill）は別に持つ。暗い表示ではライム、明るい表示では黒にする
+   （明るい地にライムの面を置くと、文字色の深い緑と並んで色が割れて見える）。
+   --faint は小さな文字にも使うので、地の色に対して 4.5:1 以上にしてある。
    ========================================================= */
 :root {
   --bg: #090a0c;
@@ -10,10 +13,13 @@
   --line-2: rgba(255, 255, 255, 0.22);
   --text: #eef0f3;
   --muted: #9ba3ae;
-  --faint: #646c77;
+  --faint: #7f8894;
   --accent: #c8f31d;
   --accent-ink: #0b0d05;
   --accent-text: #c8f31d;
+  --ui-fill: #c8f31d;
+  --ui-ink: #0b0d05;
+  --ui-mark: #0b0d05;
   --accent-2: #4fd6e8;
   --brk: #c8f31d;
   --gold: #f3c544;
@@ -40,10 +46,13 @@
     --line-2: rgba(12, 14, 17, 0.32);
     --text: #0c0e11;
     --muted: #4e5661;
-    --faint: #868d97;
+    --faint: #5d6570;
     --accent: #bdf01a;
     --accent-ink: #0c0e11;
     --accent-text: #436b00;
+    --ui-fill: #14170f;
+    --ui-ink: #f3f3ee;
+    --ui-mark: #bdf01a;
     --accent-2: #0b879b;
     --brk: #0c0e11;
     --gold: #a56a00;
@@ -66,10 +75,13 @@
   --line-2: rgba(12, 14, 17, 0.32);
   --text: #0c0e11;
   --muted: #4e5661;
-  --faint: #868d97;
+  --faint: #5d6570;
   --accent: #bdf01a;
   --accent-ink: #0c0e11;
   --accent-text: #436b00;
+  --ui-fill: #14170f;
+  --ui-ink: #f3f3ee;
+  --ui-mark: #bdf01a;
   --accent-2: #0b879b;
   --brk: #0c0e11;
   --gold: #a56a00;
@@ -187,7 +199,7 @@ a {
 .progress i {
   display: block;
   height: 100%;
-  background: var(--accent);
+  background: var(--accent-text);
   transform-origin: 0 50%;
   transform: scaleX(0);
 }
@@ -204,7 +216,7 @@ a {
 }
 
 .site-header.scrolled {
-  background: color-mix(in srgb, var(--bg) 80%, transparent);
+  background: color-mix(in srgb, var(--bg) 90%, transparent); /* 下を流れる文字が透けて濁らない濃さにする */
   backdrop-filter: saturate(150%) blur(14px);
   -webkit-backdrop-filter: saturate(150%) blur(14px);
   border-bottom-color: var(--line);
@@ -331,8 +343,8 @@ a {
 
 :root[lang='en'] .lang-toggle [data-lang='en'],
 :root[lang='ja'] .lang-toggle [data-lang='ja'] {
-  color: var(--accent-ink);
-  background: var(--accent);
+  color: var(--ui-ink);
+  background: var(--ui-fill);
 }
 
 .theme-toggle .i-moon {
@@ -399,7 +411,7 @@ a {
 .lidar-labels {
   position: absolute;
   inset: 0;
-  z-index: 1;
+  z-index: 2; /* 幕（.hero-veil）より手前。幕の下だと、ラベルの文字まで薄くなる */
   overflow: hidden;
   pointer-events: none;
 }
@@ -426,33 +438,34 @@ a {
   font-weight: 500;
   line-height: 1;
   letter-spacing: 0.05em;
-  padding: 3px 5px;
-  color: var(--accent-ink);
-  background: var(--accent);
+  padding: 4px 7px 4px 6px;
+  color: var(--text);
+  background: rgb(var(--veil) / 0.82);
+  border-left: 2px solid var(--accent-text);
+  box-shadow: inset 0 0 0 1px var(--line);
   will-change: transform;
   transition: opacity 0.3s ease;
 }
 
 .trk span {
-  opacity: 0.78;
-  margin-left: 6px;
+  margin-left: 7px;
   font-weight: 400;
+  color: var(--muted);
 }
 
 /* 検出が途切れて、予測だけで位置を出している追跡 */
 .trk.coast {
-  color: var(--accent-text);
-  background: rgb(var(--veil) / 0.7);
-  box-shadow: inset 0 0 0 1px var(--accent-text);
+  color: var(--muted);
+  border-left-style: dashed;
 }
 
 /* 文字の後ろを沈め、下端は次のセクションへつなぐ */
 .hero-veil {
   position: absolute;
   inset: 0;
-  z-index: 2;
+  z-index: 1;
   pointer-events: none;
-  background: linear-gradient(90deg, rgb(var(--veil) / 0.96) 0%, rgb(var(--veil) / 0.88) 32%, rgb(var(--veil) / 0) 64%),
+  background: linear-gradient(90deg, rgb(var(--veil) / 0.95) 0%, rgb(var(--veil) / 0.86) 33%, rgb(var(--veil) / 0.12) 55%, rgb(var(--veil) / 0) 68%),
     linear-gradient(0deg, rgb(var(--veil)) 0%, rgb(var(--veil) / 0.7) 14%, rgb(var(--veil) / 0) 34%),
     linear-gradient(180deg, rgb(var(--veil) / 0.75) 0%, rgb(var(--veil) / 0) 18%);
 }
@@ -498,7 +511,7 @@ a {
   height: 6px;
   margin-right: 8px;
   border-radius: 50%;
-  background: var(--accent);
+  background: var(--accent-text);
   vertical-align: 1px;
 }
 
@@ -515,6 +528,7 @@ a {
 
 .hero-copy {
   min-width: 0;
+  max-width: 660px;
 }
 
 /* ---------- 操作モード ----------
@@ -553,8 +567,42 @@ a {
   -webkit-backdrop-filter: blur(6px);
 }
 
+/* 広い画面では、点群の右下に「図の説明」として置く（数値の帯のすぐ上）。
+   それより狭いと左の文字の欄に近づきすぎるので、右上のままにする */
+@media (min-width: 1000px) {
+  .hero-top {
+    position: static;
+  }
+
+  .lab-entry {
+    top: auto;
+    bottom: 168px;
+    align-items: stretch;
+    gap: 10px;
+    width: 288px;
+    padding: 12px 14px 14px;
+    border: 1px solid var(--line-2);
+    border-radius: 4px;
+    background: rgb(var(--veil) / 0.72);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+  }
+
+  .lab-entry .lab-note {
+    text-align: left;
+  }
+
+  .lab-entry .chip-btn {
+    padding: 8px 10px;
+    text-align: center;
+    background: transparent;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
 .lab-entry .chip-btn:hover {
-  background: var(--accent);
+  background: var(--ui-fill);
 }
 
 .lab {
@@ -581,6 +629,11 @@ a {
   pointer-events: none;
 }
 
+/* 開いたときにパネルへ移すフォーカスの枠は内側に引く（外側だと画面の端で切れる） */
+.lab:focus-visible {
+  outline-offset: -2px;
+}
+
 .hero.lab-on .lab {
   pointer-events: auto;
   touch-action: manipulation; /* ボタンを続けて押しても、画面が拡大されないようにする */
@@ -599,11 +652,9 @@ a {
   padding: 28px 0;
 }
 
-/* 画面の高さが足りないときは、数値の帯を隠してパネルを収める */
-@media (max-height: 860px) {
-  .hero.lab-on .stats {
-    display: none;
-  }
+/* 操作モードの間は数値の帯を隠す。幕を薄くするので、残すと点群が数字の上に重なって見える */
+.hero.lab-on .stats {
+  display: none;
 }
 
 .lab-head {
@@ -648,12 +699,25 @@ a {
 }
 
 .lab-stages li {
+  position: relative;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) 84px;
   align-items: baseline;
   gap: 0 10px;
   padding: 6px 0;
   border-top: 1px solid var(--line);
+}
+
+/* 合計に占める処理時間の割合を、行の下の線の長さで示す（hero-fx.js が --share を入れる） */
+.lab-stages li:not(.lab-total)::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: -1px;
+  width: var(--share, 0%);
+  height: 1px;
+  background: var(--accent-text);
+  transition: width 0.35s ease;
 }
 
 .lab-stages .lab-total {
@@ -737,9 +801,16 @@ a {
 
 .seg button[aria-pressed='true'],
 .chip-btn[aria-pressed='true'] {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--accent-ink);
+  border-color: var(--ui-fill);
+  background: var(--ui-fill);
+  color: var(--ui-ink);
+}
+
+/* 色分けは「見え方」を変えるだけなので控えめに。シーンに手を加える操作のほうを塗りつぶしで目立たせる */
+.lab-views .seg button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  color: var(--text);
+  box-shadow: inset 0 -2px 0 var(--text);
 }
 
 .lab-hint {
@@ -840,11 +911,13 @@ a {
 
 /* 日本語の見出しは少し小さく。語句の途中で折り返さない（<wbr> の位置でだけ改行） */
 :root[lang='ja'] .hero-title {
-  font-size: clamp(1.9rem, 3.8vw, 3.4rem);
+  max-width: 11em; /* 「自律移動ロボット・」で折り返して、英語と同じ 3 行にする */
+  font-size: clamp(1.9rem, 4.5vw, 4.1rem);
   font-weight: 700;
-  line-height: 1.22;
+  line-height: 1.2;
   letter-spacing: 0;
   word-break: keep-all;
+  font-feature-settings: 'palt' 1;
 }
 
 .hero-lede {
@@ -864,7 +937,7 @@ a {
   max-width: 56ch;
   margin: 0 0 34px;
   padding-left: 16px;
-  border-left: 2px solid var(--accent);
+  border-left: 2px solid var(--accent-text);
   font-size: 0.95rem;
 }
 
@@ -904,13 +977,17 @@ a {
 }
 
 .btn.primary {
-  background: var(--accent);
-  color: var(--accent-ink);
+  background: var(--ui-fill);
+  color: var(--ui-ink);
+}
+
+.btn.primary svg {
+  color: var(--ui-mark);
 }
 
 .btn.primary:hover {
   transform: translateY(-1px);
-  box-shadow: 0 14px 34px -14px var(--accent);
+  box-shadow: 0 14px 34px -14px var(--ui-fill);
 }
 
 .btn.primary:hover svg {
@@ -949,6 +1026,53 @@ a {
   border-left: 0;
 }
 
+/* マス全体を押せるようにする。リンクは見出しの文字に 1 つだけ置き、押せる範囲を広げる */
+.stat {
+  position: relative;
+}
+
+.stat-link::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.stat-link::before {
+  content: '↓';
+  position: absolute;
+  top: 16px;
+  right: 14px;
+  font-size: 0.8rem;
+  color: var(--accent-text);
+  opacity: 0;
+  transform: translateY(-3px);
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.stat dd {
+  transition: color 0.18s ease;
+}
+
+.stat:hover dd,
+.stat:focus-within dd {
+  color: var(--accent-text);
+}
+
+.stat:hover .stat-link::before,
+.stat:focus-within .stat-link::before {
+  opacity: 1;
+  transform: none;
+}
+
+.stat-link:focus-visible {
+  outline: 0;
+}
+
+.stat:has(.stat-link:focus-visible) {
+  outline: 2px solid var(--accent-text);
+  outline-offset: -2px;
+}
+
 .stat dt {
   font-family: var(--mono);
   font-size: 0.66rem;
@@ -972,7 +1096,14 @@ a {
    Sections: 左に見出しの欄、右に本文
    ========================================================= */
 .section {
-  padding-top: 128px;
+  padding-top: 104px;
+}
+
+/* 各グループの最後の行には下線を引かない。章の終わりで、次の章の上の線と二重に見えるため */
+.timeline:not(.sub) > .tl-item:last-child,
+.pubs > .pub:last-child,
+.board > .lb-row:last-child {
+  border-bottom: 0;
 }
 
 .section-grid {
@@ -987,28 +1118,42 @@ a {
 .rail {
   position: sticky;
   top: 92px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  column-gap: 10px;
+}
+
+.rail h2,
+.rail-meta {
+  grid-column: 1 / -1;
 }
 
 .rail-no {
-  margin: 0 0 18px;
-  font-family: var(--display);
-  font-stretch: 112%;
-  font-weight: 700;
-  font-size: 3.6rem;
-  line-height: 0.9;
-  letter-spacing: -0.02em;
-  color: transparent;
-  -webkit-text-stroke: 1px var(--line-2);
-}
-
-.rail-label {
-  margin: 0 0 4px;
+  margin: 0 0 10px;
   font-family: var(--mono);
   font-size: 0.7rem;
   font-weight: 500;
+  line-height: 1.5;
+  letter-spacing: 0.14em;
+  color: var(--accent-text);
+}
+
+.rail-no::after {
+  content: '/';
+  margin-left: 10px;
+  color: var(--line-2);
+}
+
+.rail-label {
+  margin: 0 0 10px;
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  font-weight: 500;
+  line-height: 1.5;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: var(--accent-text);
+  color: var(--muted);
 }
 
 .rail h2 {
@@ -1016,7 +1161,7 @@ a {
   font-family: var(--display);
   font-stretch: 106%;
   font-weight: 650;
-  font-size: 1.75rem;
+  font-size: 1.95rem;
   line-height: 1.15;
   letter-spacing: -0.02em;
 }
@@ -1248,12 +1393,13 @@ a {
 }
 
 .award {
-  color: var(--accent-ink);
-  background: var(--accent);
+  color: var(--ui-ink);
+  background: var(--ui-fill);
 }
 
 .award::before {
   content: '★';
+  color: var(--ui-mark);
 }
 
 /* ---------- About ---------- */
@@ -1372,10 +1518,19 @@ a {
   gap: 8px;
 }
 
+/* 点は、検出を動かしたらライムに、カメラを使っている間だけ赤の点滅にする */
 .rec {
   width: 6px;
   height: 6px;
   border-radius: 50%;
+  background: var(--faint);
+}
+
+.viewfinder:has(.detect.ran) .rec {
+  background: var(--accent-text);
+}
+
+.viewfinder:has(.detect-video:not([hidden])) .rec {
   background: #f0486a;
   animation: blink 1.6s steps(2, start) infinite;
 }
@@ -1401,7 +1556,13 @@ a {
   height: 184px;
   object-fit: cover;
   display: block;
-  filter: saturate(0.9);
+  filter: grayscale(0.4) contrast(1.04);
+  transition: filter 0.4s ease;
+}
+
+/* 検出を動かしたら色を戻す */
+.detect.ran .detect-img {
+  filter: none;
 }
 
 .detect-video {
@@ -1431,8 +1592,7 @@ a {
   height: 206px;
   left: 50%;
   top: 50%;
-  translate: -50% -48%;
-  border: 1.5px solid var(--accent);
+  translate: -50% -50%;
   pointer-events: none;
 }
 
@@ -1460,16 +1620,29 @@ a {
   opacity: 0.7;
 }
 
+/* 検出を動かす前は、写真の四隅に薄い目印だけを置く（検出結果のような枠やラベルは出さない） */
 .c {
   position: absolute;
   width: 12px;
   height: 12px;
-  border: 3px solid var(--accent);
+  border: 1.5px solid var(--muted);
 }
-.c.tl { top: -4px; left: -4px; border-right: 0; border-bottom: 0; }
-.c.tr { top: -4px; right: -4px; border-left: 0; border-bottom: 0; }
-.c.bl { bottom: -4px; left: -4px; border-right: 0; border-top: 0; }
-.c.br { bottom: -4px; right: -4px; border-left: 0; border-top: 0; }
+
+.c.tl { top: 0; left: 0; border-right: 0; border-bottom: 0; }
+.c.tr { top: 0; right: 0; border-left: 0; border-bottom: 0; }
+.c.bl { bottom: 0; left: 0; border-right: 0; border-top: 0; }
+.c.br { bottom: 0; right: 0; border-left: 0; border-top: 0; }
+
+.detect-controls #fx-run {
+  flex: 1;
+  padding: 8px 6px;
+  text-align: center;
+}
+
+:root[lang='en'] .detect-controls #fx-run {
+  font-size: 0.64rem;
+  letter-spacing: 0;
+}
 
 .detect-controls {
   display: flex;
@@ -1495,9 +1668,9 @@ a {
 }
 
 .chip-btn:hover {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--accent-ink);
+  border-color: var(--ui-fill);
+  background: var(--ui-fill);
+  color: var(--ui-ink);
 }
 
 .chip-btn[disabled] {
@@ -1549,14 +1722,14 @@ a {
   height: 7px;
   margin-right: 9px;
   border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 0 0 var(--accent);
+  background: var(--accent-text);
+  box-shadow: 0 0 0 0 var(--accent-text);
   animation: pulse 2.4s ease-out infinite;
 }
 
 @keyframes pulse {
   0% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 60%, transparent);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent-text) 60%, transparent);
   }
   70%,
   100% {
@@ -1565,6 +1738,10 @@ a {
 }
 
 .tl-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
   font-weight: 600;
   font-size: 1.04rem;
   line-height: 1.45;
@@ -1579,7 +1756,6 @@ a {
 
 .badge-now {
   display: inline-block;
-  margin-left: 10px;
   padding: 2px 6px;
   border-radius: 2px;
   font-family: var(--mono);
@@ -1587,9 +1763,25 @@ a {
   font-weight: 500;
   line-height: 1.3;
   letter-spacing: 0.1em;
-  color: var(--accent-ink);
-  background: var(--accent);
+  color: var(--accent-text);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-text) 45%, transparent);
   vertical-align: 2px;
+}
+
+/* 内訳（職種・役職）の中では「現在」の札を出さない。日付に「現在」とあり、点でも示しているため。
+   札があると、長い職種名のあとで札だけが次の行に落ちる */
+.timeline.sub .badge-now {
+  display: none;
+}
+
+/* 内訳（職種・役職）の中では、点を小さくして動かさない */
+.timeline.sub .tl-item.current > .tl-date::before {
+  width: 5px;
+  height: 5px;
+  background: var(--accent-text);
+  box-shadow: none;
+  animation: none;
 }
 
 /* 職種 / 役職など、ラベル付きの内訳 */
@@ -1689,7 +1881,7 @@ a {
   text-decoration: none;
   font-weight: 500;
   color: var(--text);
-  box-shadow: inset 0 -0.45em 0 color-mix(in srgb, var(--accent) 38%, transparent);
+  border-bottom: 1.5px solid var(--accent-text);
 }
 
 .pub-venue {
@@ -1756,8 +1948,7 @@ a {
 }
 
 .ys-dot.g0 {
-  background: var(--accent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-ink) 30%, transparent);
+  background: var(--accent-text);
 }
 .ys-dot.g1 {
   background: var(--muted);
@@ -1881,6 +2072,7 @@ a {
   font-size: 0.98rem;
   font-weight: 500;
   line-height: 1.5;
+  text-wrap: pretty; /* メダルやリンクの札だけが次の行に残らないようにする（対応しているブラウザだけ） */
 }
 
 .lb-meta {
@@ -1903,16 +2095,40 @@ a {
 }
 
 .lb-bar {
+  position: relative;
   display: block;
   height: 3px;
   background: var(--line);
 }
 
+/* 対数の目盛り: 上位 10% と上位 1% の位置（app.js の計算と合わせる） */
+.lb-bar b {
+  position: absolute;
+  top: -2px;
+  width: 1px;
+  height: 7px;
+  background: var(--line-2);
+}
+
+.lb-bar .t10 {
+  left: 33.33%;
+}
+
+.lb-bar .t1 {
+  left: 66.67%;
+}
+
+.bar-note {
+  margin: 18px 0 0;
+  font-size: 0.72rem;
+  line-height: 1.6;
+  color: var(--faint);
+}
+
 .lb-bar i {
   display: block;
   height: 100%;
-  background: var(--accent);
-  box-shadow: 0 0 0 0.5px color-mix(in srgb, var(--accent-ink) 30%, transparent);
+  background: var(--accent-text);
   transform-origin: 0 50%;
   transform: scaleX(0);
   transition: transform 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) 0.15s;
@@ -2033,6 +2249,12 @@ a {
   color: var(--muted);
 }
 
+/* 日本語の短い文は、文節の切れ目で折り返す（対応していないブラウザでは、これまでどおり） */
+:root[lang='ja'] :is(.hero-lede, .hero-focus, .lab-note, .lab-lead, .about-prose p, .fx-note, .tl-title, .tl-sub, .pub-title, .lb-title, .lb-meta, .rating-note, .bar-note) {
+  word-break: auto-phrase;
+  line-break: strict;
+}
+
 /* 日本語の小さなラベルは、少し大きく・字間を詰める */
 :root[lang='ja'] :is(.stat dt, .group-title, .tl-sub-label, .lb-cat, .rating-name, .ys-legend, .tally li) {
   font-size: 0.76rem;
@@ -2057,7 +2279,7 @@ a {
    Footer
    ========================================================= */
 .site-footer {
-  margin-top: 150px;
+  margin-top: 112px;
   padding: 26px 0 44px;
   border-top: 1px solid var(--line-2);
   font-family: var(--mono);
@@ -2153,15 +2375,10 @@ a {
     position: static;
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
-    align-items: end;
-    gap: 0 20px;
+    align-items: baseline;
+    gap: 0 10px;
   }
 
-  .rail-no {
-    grid-row: 1 / span 2;
-    margin: 0;
-    font-size: 3.2rem;
-  }
 
   .rail-meta {
     grid-column: 1 / -1;
@@ -2245,6 +2462,16 @@ a {
     background: linear-gradient(0deg, rgb(var(--veil)) 0%, rgb(var(--veil) / 0.62) 26%, rgb(var(--veil) / 0.4) 100%);
   }
 
+  /* 数値の帯: 5 列のままでは見出しの文字が隣の線に届くので、文字と余白を少し詰める */
+  .stat {
+    padding-left: 14px;
+  }
+
+  .stat dt {
+    font-size: 0.6rem;
+    letter-spacing: 0.06em;
+  }
+
   .trk {
     display: none;
   }
@@ -2326,8 +2553,30 @@ a {
     min-height: 0;
   }
 
+  .hero-inner {
+    padding-top: 76px;
+  }
+
   .hero-main {
-    padding: 56px 0 40px;
+    padding: 16px 0 36px;
+  }
+
+  /* 最初の画面（390×664 など）に「研究を見る」のボタンまで収める */
+  .kicker {
+    margin-bottom: 16px;
+  }
+
+  .hero-title {
+    margin-bottom: 16px;
+  }
+
+  .hero-lede {
+    margin-bottom: 14px;
+    line-height: 1.6;
+  }
+
+  .hero-focus {
+    margin-bottom: 20px;
   }
 
   .hero-hud span:nth-child(n + 3) {
@@ -2436,6 +2685,45 @@ a {
 
   .lb-year:empty {
     display: none;
+  }
+
+  /* 受賞歴: ★ の列を細くし、分類（左）と年（右）を 1 行に並べる */
+  #achievement .lb-row {
+    grid-template-columns: 22px minmax(0, 1fr) auto;
+    gap: 4px 10px;
+  }
+
+  #achievement .lb-main {
+    grid-column: 2 / -1;
+  }
+
+  #achievement .lb-pct {
+    grid-column: 2;
+    display: block;
+  }
+
+  #achievement .lb-year {
+    grid-column: 3;
+    text-align: right;
+  }
+
+  /* 下の帯: リンクを上の段に、名前と「ページの先頭へ」を下の段の左右に置く */
+  .footer-inner {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 14px 16px;
+  }
+
+  .footer-links {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .footer-links a,
+  .back-to-top {
+    padding: 6px 0;
   }
 
   .ratings {
@@ -2558,10 +2846,17 @@ a {
     white-space: nowrap;
   }
 
+  /* 色分けの段は、収まらない幅では「コストマップ」を次の行へ送る（横にはみ出させない） */
+  .lab-views {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+
   /* 操作の選択は横いっぱいに広げて、指で押しやすくする */
   .lab-tools .seg {
     display: flex;
     flex: 1;
+    min-width: 0;
   }
 
   .lab-tools .seg button {
@@ -2614,10 +2909,48 @@ a {
   }
 }
 
+/* 幅が 360px に満たない画面: 文字と余白を少し詰める。それでも収まらなければ、操作の選択は 2 行に折り返す */
+@media (max-width: 359px) {
+  .seg button,
+  .lab .chip-btn {
+    padding-left: 5px;
+    padding-right: 5px;
+    font-size: 0.65rem;
+  }
+
+  .lab-tools .seg button {
+    white-space: normal;
+    line-height: 1.25;
+  }
+}
+
+/* 横向きで高さがなく、2 列にもできない幅: 説明の行を省いて帯を薄くする（置けなかったときの注意は出す） */
+@media (max-height: 560px) and (orientation: landscape) and (max-width: 639px) {
+  .lab-hint:not(.warn) {
+    display: none;
+  }
+}
+
+/* 2 列にできる下限に近い幅では、ボタンの余白と文字を少し詰める */
+@media (max-height: 560px) and (orientation: landscape) and (min-width: 640px) and (max-width: 699px) {
+  .seg button,
+  .lab .chip-btn {
+    padding-left: 6px;
+    padding-right: 6px;
+    font-size: 0.66rem;
+  }
+
+  /* 説明の長さで左の列が広がらないようにする（広がると、右の列のボタンが 2 行になる） */
+  .lab-hint {
+    width: 0;
+    min-width: 100%;
+  }
+}
+
 /* 横向きで高さのない画面: 2 列に並べて、帯をさらに薄くする
      操作の選択 | 色分け
      説明       | ボタン */
-@media (max-height: 560px) and (orientation: landscape) and (min-width: 660px) {
+@media (max-height: 560px) and (orientation: landscape) and (min-width: 640px) {
   .hero.lab-on .lab {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);

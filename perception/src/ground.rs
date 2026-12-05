@@ -47,10 +47,6 @@ impl GroundFilter {
     /// `height[i]` に地面からの高さを書き込む
     pub fn run(&mut self, xyz: &[f32], n: usize, rng: &mut Rng, height: &mut [f32]) {
         self.sample.clear();
-        if n < 3 {
-            self.ground_points = 0;
-            return;
-        }
         // 候補は、前回の推定（最初はセンサーの取り付け高さから決まる y = 0）の近くにある点だけにする。
         // 壁のすぐ横などで地面の点が少ないときに、地面でない点から平面を作ってしまうのを防ぐ
         let prior = self.plane;

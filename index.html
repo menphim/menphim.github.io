@@ -7,7 +7,7 @@
     <meta name="description" content="Takuma Mori — Robotic vision engineer working on perception, MLOps and vision-language models for autonomous mobility." />
     <meta property="og:title" content="Takuma Mori — Robotic Vision Engineer" />
     <meta property="og:description" content="Perception, MLOps and vision-language models for autonomous mobility." />
-    <meta property="og:image" content="img/me.jpg" />
+    <meta property="og:image" content="https://menphim.github.io/img/me.jpg" />
     <meta name="theme-color" content="#090a0c" />
     <link rel="alternate" hreflang="en" href="https://menphim.github.io/?lang=en" />
     <link rel="alternate" hreflang="ja" href="https://menphim.github.io/?lang=ja" />
@@ -21,7 +21,7 @@
     />
     <!-- style.css / app.js / hero-fx.js は組で動く。どれかを変えたら ?v= の番号をそろえて上げる
          （古いファイルがブラウザに残っていても、新しい組で読み直される） -->
-    <link rel="stylesheet" href="style.css?v=4" />
+    <link rel="stylesheet" href="style.css?v=5" />
     <script>
       // テーマの初期化（ちらつき防止のため head で実行）
       try {
@@ -40,7 +40,7 @@
           <span class="brand-mark">TM</span>
           <span class="brand-name" data-i18n="brand">Takuma Mori</span>
         </a>
-        <nav class="nav-links" aria-label="Sections">
+        <nav class="nav-links" aria-label="Sections" data-i18n-aria="aria.sections">
           <a href="#about"><i>01</i><span data-i18n="nav.about">About</span></a>
           <a href="#experience"><i>02</i><span data-i18n="nav.experience">Experience</span></a>
           <a href="#research"><i>03</i><span data-i18n="nav.research">Research</span></a>
@@ -52,11 +52,11 @@
           <button class="lang-toggle" type="button" aria-label="Switch language / 言語を切り替え">
             <span data-lang="en">EN</span><span data-lang="ja">JA</span>
           </button>
-          <button class="icon-btn theme-toggle" type="button" aria-label="Toggle color theme">
+          <button class="icon-btn theme-toggle" type="button" aria-label="Switch between light and dark theme" data-i18n-aria="aria.theme">
             <svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
             <svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
           </button>
-          <button class="icon-btn nav-toggle" type="button" aria-label="Toggle navigation" aria-expanded="false">
+          <button class="icon-btn nav-toggle" type="button" aria-label="Open or close the menu" data-i18n-aria="aria.nav" aria-expanded="false">
             <span></span><span></span>
           </button>
         </div>
@@ -116,7 +116,7 @@
             </div>
 
             <!-- 操作モード: 点群の処理の内訳と、ロボット・歩行者・障害物の操作 -->
-            <div class="lab" id="lab" role="region" aria-labelledby="lab-title">
+            <div class="lab" id="lab" role="region" aria-labelledby="lab-title" tabindex="-1">
               <div class="lab-head">
                 <h2 class="lab-title" id="lab-title" data-i18n="lab.title">What is running</h2>
                 <span class="lab-kicker">Rust → WebAssembly</span>
@@ -137,8 +137,8 @@
                 <a class="lab-src" href="https://github.com/menphim/menphim.github.io/tree/master/perception" target="_blank" rel="noopener noreferrer" data-i18n="lab.source">Source code (Rust)</a>
               </div>
               <div class="lab-row lab-views">
-                <span class="lab-label" data-i18n="lab.view">Colour points by</span>
-                <div class="seg">
+                <span class="lab-label" id="lab-view-label" data-i18n="lab.view">Colour points by</span>
+                <div class="seg" role="group" aria-labelledby="lab-view-label">
                   <button type="button" data-view="0" aria-pressed="true" data-i18n="lab.view.height">Height</button>
                   <button type="button" data-view="1" aria-pressed="false" data-i18n="lab.view.seg">Ground / objects</button>
                   <button type="button" data-view="2" aria-pressed="false" data-i18n="lab.view.cluster">Cluster</button>
@@ -146,8 +146,8 @@
                 <button class="chip-btn" id="lab-cost" type="button" aria-pressed="false" data-i18n="lab.costmap">Cost map</button>
               </div>
               <div class="lab-row lab-tools">
-                <span class="lab-label" data-i18n="lab.tool">Clicking the ground will</span>
-                <div class="seg">
+                <span class="lab-label" id="lab-tool-label" data-i18n="lab.tool">Clicking the ground will</span>
+                <div class="seg" role="group" aria-labelledby="lab-tool-label">
                   <button type="button" data-tool="goal" aria-pressed="true" data-i18n="lab.tool.goal">Move the robot</button>
                   <button type="button" data-tool="walker" aria-pressed="false" data-i18n="lab.tool.walker">Add a pedestrian</button>
                   <button type="button" data-tool="box" aria-pressed="false" data-i18n="lab.tool.box">Place an obstacle</button>
@@ -157,8 +157,8 @@
               <div class="lab-foot">
                 <button class="chip-btn lab-more" id="lab-more" type="button" aria-expanded="false" aria-controls="lab-detail" data-i18n="lab.more">Details</button>
                 <button class="chip-btn" id="lab-reset" type="button" data-i18n="lab.reset">Reset</button>
-                <button class="chip-btn" id="lab-zoom-in" type="button" aria-label="Zoom in">＋</button>
-                <button class="chip-btn" id="lab-zoom-out" type="button" aria-label="Zoom out">－</button>
+                <button class="chip-btn" id="lab-zoom-in" type="button" aria-label="Zoom in" data-i18n-aria="aria.zoomIn">＋</button>
+                <button class="chip-btn" id="lab-zoom-out" type="button" aria-label="Zoom out" data-i18n-aria="aria.zoomOut">－</button>
                 <a class="lab-src" href="https://github.com/menphim/menphim.github.io/tree/master/perception" target="_blank" rel="noopener noreferrer" data-i18n="lab.source">Source code (Rust)</a>
               </div>
               <p class="lab-about" data-i18n="lab.about">A small implementation written for this page.</p>
@@ -166,12 +166,12 @@
           </div>
 
           <!-- Markdown から自動集計される数値 -->
-          <dl class="stats" aria-label="Highlights">
-            <div class="stat"><dt data-i18n="stat.research">Publications</dt><dd data-count="research">–</dd></div>
-            <div class="stat"><dt data-i18n="stat.patent">Patents &amp; filings</dt><dd data-count="patent">–</dd></div>
-            <div class="stat"><dt data-i18n="stat.contest">Contests</dt><dd data-count="contest">–</dd></div>
-            <div class="stat"><dt data-i18n="stat.achievement">Awards</dt><dd data-count="achievement">–</dd></div>
-            <div class="stat"><dt data-i18n="stat.years">Years in industry</dt><dd data-years-since="2018">–</dd></div>
+          <dl class="stats" aria-label="Highlights" data-i18n-aria="aria.highlights">
+            <div class="stat"><dt><a class="stat-link" href="#research" data-i18n="stat.research">Publications</a></dt><dd data-count="research">–</dd></div>
+            <div class="stat"><dt><a class="stat-link" href="#patent" data-i18n="stat.patent">Patents &amp; filings</a></dt><dd data-count="patent">–</dd></div>
+            <div class="stat"><dt><a class="stat-link" href="#contest" data-i18n="stat.contest">Contests</a></dt><dd data-count="contest">–</dd></div>
+            <div class="stat"><dt><a class="stat-link" href="#achievement" data-i18n="stat.achievement">Awards</a></dt><dd data-count="achievement">–</dd></div>
+            <div class="stat"><dt><a class="stat-link" href="#experience" data-i18n="stat.years">Years in industry</a></dt><dd data-years-since="2018">–</dd></div>
           </dl>
         </div>
       </section>
@@ -186,15 +186,14 @@
             <div class="rail-meta"></div>
           </header>
           <div class="about-layout">
-            <figure class="viewfinder" aria-label="Portrait">
+            <figure class="viewfinder" aria-label="Portrait" data-i18n-aria="aria.portrait">
               <div class="hud-bar" aria-hidden="true">
-                <span><i class="rec"></i><span class="hud-src">CAM_FRONT</span></span>
-                <span class="hud-fps">30 FPS</span>
+                <span><i class="rec"></i><span class="hud-src">PHOTO</span></span>
+                <span class="hud-fps">–</span>
               </div>
               <div class="detect">
                 <img src="img/me.jpg" alt="Takuma Mori" class="detect-img" />
                 <span class="bbox" aria-hidden="true">
-                  <span class="bbox-label">person <b>0.99</b></span>
                   <i class="c tl"></i><i class="c tr"></i><i class="c bl"></i><i class="c br"></i>
                 </span>
                 <video class="detect-video" playsinline muted hidden></video>
@@ -282,7 +281,7 @@
           <span class="brand-mark">TM</span>
           <span>© <span id="year"></span> <span data-i18n="brand">Takuma Mori</span></span>
         </p>
-        <nav class="footer-links" aria-label="Profiles">
+        <nav class="footer-links" aria-label="Profiles" data-i18n-aria="aria.profiles">
           <a href="https://github.com/menphim" target="_blank" rel="noopener noreferrer">GitHub</a>
           <a href="https://www.kaggle.com/menphim" target="_blank" rel="noopener noreferrer">Kaggle</a>
           <a href="https://atcoder.jp/users/menphim" target="_blank" rel="noopener noreferrer">AtCoder</a>
@@ -292,7 +291,7 @@
     </footer>
 
     <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
-    <script src="app.js?v=4"></script>
-    <script type="module" src="hero-fx.js?v=4"></script>
+    <script src="app.js?v=5"></script>
+    <script type="module" src="hero-fx.js?v=5"></script>
   </body>
 </html>

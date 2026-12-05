@@ -54,6 +54,9 @@ const setupDetection = () => {
 
   // 表示中の要素（画像 / 動画）の位置に合わせて枠を描く
   const draw = (detections, el, mirror) => {
+    const srcW = el.naturalWidth || el.videoWidth;
+    const srcH = el.naturalHeight || el.videoHeight;
+    if (!srcW || !srcH) return;
     const area = box.getBoundingClientRect();
     const r = el.getBoundingClientRect();
     const dpr = window.devicePixelRatio || 1;
@@ -62,20 +65,34 @@ const setupDetection = () => {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, area.width, area.height);
 
-    const sx = r.width / (el.naturalWidth || el.videoWidth);
-    const sy = r.height / (el.naturalHeight || el.videoHeight);
-    const ox = r.left - area.left;
-    const oy = r.top - area.top;
+    // 写真も動画も object-fit: cover で表示している。縦横比を保ったまま枠を埋めるので、
+    // 倍率は縦横で同じになり、はみ出したぶんは上下か左右で半分ずつ切り取られる。
+    // カメラの映像が枠と違う縦横比（スマホの縦持ちなど）のときに、ここを考えないと枠がずれる
+    const scale = Math.max(r.width / srcW, r.height / srcH);
+    const sx = scale;
+    const sy = scale;
+    const left = r.left - area.left;
+    const top = r.top - area.top;
+    const ox = left - (srcW * scale - r.width) / 2;
+    const oy = top - (srcH * scale - r.height) / 2;
+    const cropped = Math.abs(srcW * scale - r.width) > 1 || Math.abs(srcH * scale - r.height) > 1;
     const colPerson = cssVar('--accent');
     const colOther = cssVar('--accent-2');
     const ink = cssVar('--accent-ink');
 
+    ctx.save();
+    if (cropped) {
+      // 切り取られて見えていない部分にかかる枠は、表示している範囲で切る
+      ctx.beginPath();
+      ctx.rect(left, top, r.width, r.height);
+      ctx.clip();
+    }
     for (const d of detections) {
       const c = d.categories[0];
       const b = d.boundingBox;
       const w = b.width * sx;
       const h = b.height * sy;
-      const x = mirror ? ox + r.width - b.originX * sx - w : ox + b.originX * sx;
+      const x = mirror ? ox + srcW * sx - b.originX * sx - w : ox + b.originX * sx;
       const y = oy + b.originY * sy;
       const col = c.categoryName === 'person' ? colPerson : colOther;
 
@@ -86,12 +103,14 @@ const setupDetection = () => {
       const label = `${c.categoryName} ${c.score.toFixed(2)}`;
       ctx.font = '500 11px "IBM Plex Mono", monospace';
       const tw = ctx.measureText(label).width + 12;
-      const ly = Math.max(0, y - 19);
+      const ly = Math.max(cropped ? top : 0, y - 19);
+      const lx = cropped ? Math.max(left, x - 0.75) : x - 0.75;
       ctx.fillStyle = col;
-      ctx.fillRect(x - 0.75, ly, tw, 19);
+      ctx.fillRect(lx, ly, tw, 19);
       ctx.fillStyle = ink;
-      ctx.fillText(label, x + 5, ly + 13);
+      ctx.fillText(label, lx + 5.75, ly + 13);
     }
+    ctx.restore();
   };
 
   const loadDetector = async () => {
@@ -121,22 +140,35 @@ const setupDetection = () => {
     draw(res.detections, img, false);
   };
 
+  // 押したボタンを隠すとフォーカスの行き先がなくなるので、代わりに出すボタンへ移す
+  const swap = (from, to) => {
+    const had = from.contains(document.activeElement);
+    from.hidden = true;
+    to.hidden = false;
+    if (had) to.focus({ preventScroll: true });
+  };
+
+  // カメラの起動は、許可や再生の開始を何度か待つ。待っている間に「カメラを止める」
+  // 「検出を終了」やタブの切り替えが入ったら、その起動は取り消す（session の番号が変わる）
+  let session = 0;
+
   // カメラだけを止め、写真での検出表示に戻る
   const releaseCamera = () => {
+    session++;
     cancelAnimationFrame(raf);
     stream?.getTracks().forEach((track) => track.stop());
     stream = null;
     video.srcObject = null;
     video.hidden = true;
     img.hidden = false;
-    hudSrc.textContent = 'CAM_FRONT';
+    hudSrc.textContent = 'PHOTO';
   };
 
   const stopCamera = () => {
     releaseCamera();
-    btnCam.hidden = false;
-    btnStop.hidden = true;
-    runImage();
+    swap(btnStop, btnCam);
+    btnCam.disabled = false;
+    if (detector) runImage().catch((e) => console.error(e));
   };
 
   // 検出を終了: カメラを止め、枠を消し、モデルを解放して最初の状態に戻す
@@ -147,50 +179,95 @@ const setupDetection = () => {
     detector = null;
     mode = 'IMAGE';
     box.classList.remove('ran');
-    hudFps.textContent = '30 FPS';
+    hudFps.textContent = '–';
     const status = $('#fx-status');
     delete status.dataset.i18n;
     status.textContent = '';
     $('#fx-privacy').hidden = true;
     $('#fx-hint').hidden = false;
+    const had = [btnCam, btnStop, btnEnd].some((b) => b.contains(document.activeElement));
     btnCam.hidden = true;
+    btnCam.disabled = false;
     btnStop.hidden = true;
     btnEnd.hidden = true;
     btnRun.hidden = false;
     btnRun.disabled = false;
+    if (had) btnRun.focus({ preventScroll: true });
   };
 
   const startCamera = async () => {
+    if (btnCam.disabled || !detector) return;
+    const mine = ++session;
+    const det = detector;
+    btnCam.disabled = true; // 許可を待っている間に、もう一度押して二重に起動しないようにする
+    let cam;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 }, audio: false });
+      cam = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 }, audio: false });
     } catch (e) {
-      setStatus('fx.noCamera');
+      if (mine === session) {
+        setStatus('fx.noCamera');
+        btnCam.disabled = false;
+      }
       return;
     }
-    video.srcObject = stream;
-    await video.play();
+    if (mine !== session || document.hidden) {
+      // 待っている間に取り消された。受け取ったカメラは、ここで止めないと点いたままになる
+      cam.getTracks().forEach((track) => track.stop());
+      if (mine === session) btnCam.disabled = false;
+      return;
+    }
+    stream = cam;
+    try {
+      video.srcObject = stream;
+      await video.play();
+      if (mine !== session) return;
+      await det.setOptions({ runningMode: 'VIDEO' });
+      if (detector === det) mode = 'VIDEO';
+      if (mine !== session) {
+        // 切り替えている間に止められた。写真での検出に戻す
+        if (detector === det) runImage().catch((e) => console.error(e));
+        return;
+      }
+    } catch (e) {
+      console.error(e);
+      if (mine === session) {
+        stopCamera();
+        setStatus('fx.error');
+      }
+      return;
+    }
     img.hidden = true;
     video.hidden = false;
     hudSrc.textContent = 'WEBCAM';
-    btnCam.hidden = true;
-    btnStop.hidden = false;
-    await detector.setOptions({ runningMode: 'VIDEO' });
-    mode = 'VIDEO';
+    btnCam.disabled = false;
+    swap(btnCam, btnStop);
 
     let last = performance.now();
+    let stamp = 0;
     const loop = () => {
-      if (!stream) return;
+      if (mine !== session) return;
+      raf = requestAnimationFrame(loop);
+      if (video.readyState < 2 || !video.videoWidth) return; // 最初のフレームが届くまで待つ
       const now = performance.now();
-      const res = detector.detectForVideo(video, now);
+      stamp = Math.max(stamp + 1, now); // 時刻は、前に渡した値より大きくなければならない
+      let res;
+      try {
+        res = det.detectForVideo(video, stamp);
+      } catch (e) {
+        console.error(e);
+        stopCamera();
+        setStatus('fx.error');
+        return;
+      }
       hudFps.textContent = `${Math.round(1000 / Math.max(1, now - last))} FPS`;
       last = now;
       draw(res.detections, video, true);
-      raf = requestAnimationFrame(loop);
     };
     loop();
   };
 
   btnRun.addEventListener('click', async () => {
+    const had = document.activeElement === btnRun;
     btnRun.disabled = true;
     try {
       await loadDetector();
@@ -199,6 +276,8 @@ const setupDetection = () => {
       btnRun.hidden = true;
       btnCam.hidden = false;
       btnEnd.hidden = false;
+      // 読み込みを待っている間に別の場所へ移っていなければ、次のボタンへフォーカスを移す
+      if (had && [btnRun, document.body, null].includes(document.activeElement)) btnCam.focus({ preventScroll: true });
       $('#fx-hint').hidden = true;
       $('#fx-privacy').hidden = false;
       $('#fx-privacy').innerHTML = tr('fx.privacy');
@@ -223,7 +302,7 @@ const setupDetection = () => {
 //    Rust で書いて WebAssembly にしてある（ソースは perception/）。
 //    ここでは、その結果を three.js で描くことと、操作の受け付けだけを行う。
 // ---------------------------------------------------------
-const WASM_URL = 'perception.wasm?v=1'; // 出力の並びを変えたら、古いキャッシュを使わないよう番号を上げる
+const WASM_URL = 'perception.wasm?v=2'; // 出力の並びを変えたら、古いキャッシュを使わないよう番号を上げる
 const SEED = 20261124;
 // perception/src/lib.rs の出力の並びに合わせる
 const POINT_STRIDE = 5; // x, y, z, 種類, 色分け用の番号
@@ -501,7 +580,7 @@ const setupLidar = async () => {
   let blocked = [];
   const measureBlocked = () => {
     const c = canvas.getBoundingClientRect();
-    blocked = [labOn ? lab : $('.hero-copy'), $('.stats')]
+    blocked = [labOn ? lab : $('.hero-copy'), $('.stats'), labOn ? null : $('.lab-entry')]
       .map((el) => el?.getBoundingClientRect())
       .filter((r) => r && r.width)
       .map((r) => ({ l: r.left - c.left - 70, r: r.right - c.left + 70, t: r.top - c.top - 6, b: r.bottom - c.top + 34 }));
@@ -509,9 +588,14 @@ const setupLidar = async () => {
 
   const v = new THREE.Vector3();
   const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+  const placed = []; // このフレームで置いたラベルの範囲
+  // 狭い画面では、操作モードの間だけラベルを出す（style.css の .trk と合わせる）
+  const narrow = window.matchMedia('(max-width: 920px)');
   const placeTracks = () => {
     const w = canvas.clientWidth;
     const h = canvas.clientHeight;
+    const labels = labOn || !narrow.matches;
+    placed.length = 0;
     const n = Math.min(state[S.TRACKS], pool.length);
     const age = state[S.AGE]; // 最後のスキャンからの経過時間。そのぶん等速で進めて描く
     for (let i = 0; i < pool.length; i++) {
@@ -555,6 +639,7 @@ const setupLidar = async () => {
       k.trailPos[2] = z;
       k.trail.geometry.attributes.position.needsUpdate = true;
 
+      if (!labels) continue; // ラベルを出していない間は、位置の計算もしない
       const id = String(tracks[o]).padStart(2, '0');
       const text = coast
         ? `ID ${id}<span>predicting ${(tracks[o + 8] * 0.1).toFixed(1)} s</span>`
@@ -563,13 +648,31 @@ const setupLidar = async () => {
         k.text = text;
         k.label.innerHTML = text;
         k.label.classList.toggle('coast', coast);
+        k.lw = 0;
+      }
+      // 大きさは、文字が変わったあとの 1 回だけ測る（毎フレーム測ると、そのたびにレイアウトの計算が走る）。
+      // 表示されていない間は 0 が返るので、測れるまで持ち越す
+      if (!k.lw) {
+        k.lw = k.label.offsetWidth;
+        k.lh = k.label.offsetHeight;
       }
       // ラベルを枠の上端に合わせる。画面の外と、文字やパネルに重なる位置では隠す
       v.set(x, bh + 0.12, z).project(camera);
-      const px = (v.x * 0.5 + 0.5) * w;
-      const py = (-v.y * 0.5 + 0.5) * h;
+      const lw = k.lw || 150;
+      const lh = k.lh || 18;
+      // 横は画面の内側に収める（端で文字が切れないように）
+      const half = lw / 2 + 8;
+      const px = clamp((v.x * 0.5 + 0.5) * w, half, Math.max(half, w - half));
+      let py = (-v.y * 0.5 + 0.5) * h;
       const over = blocked.some((b) => px > b.l && px < b.r && py > b.t && py < b.b);
-      const visible = v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05 && !over;
+      let visible = v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05 && !over;
+      if (visible) {
+        // 先に置いたラベルと重なるときは上へずらす。2 段ずらしても重なるなら、そのラベルは出さない
+        const hits = () => placed.some((r) => px - lw / 2 < r.r && px + lw / 2 > r.l && py - 1.3 * lh < r.b && py - 0.3 * lh > r.t);
+        for (let n = 0; n < 2 && hits(); n++) py -= lh + 3;
+        if (hits()) visible = false;
+        else placed.push({ l: px - lw / 2 - 3, r: px + lw / 2 + 3, t: py - 1.3 * lh - 2, b: py - 0.3 * lh + 2 });
+      }
       k.label.style.opacity = visible ? '' : '0';
       k.label.style.transform = `translate(${px.toFixed(1)}px, ${py.toFixed(1)}px) translate(-50%, -130%)`;
     }
@@ -630,7 +733,7 @@ const setupLidar = async () => {
       const top = heroTop ? heroTop.getBoundingClientRect().bottom - c.top : 0;
       oy = h / 2 - (top + dock.top - c.top) / 2;
     } else if (w >= 920) {
-      ox = -w * 0.17;
+      ox = -w * 0.2;
       oy = h * 0.03;
     }
     camera.setViewOffset(w, h, ox, oy, w, h);
@@ -697,6 +800,7 @@ const setupLidar = async () => {
   };
 
   // ----- 新しいスキャンが出るたびに、点群・経路・コストマップを描画用に写す -----
+  const stageRows = [...document.querySelectorAll('.lab-stages li:not(.lab-total)')];
   const fmt = (x) => Math.round(x).toLocaleString('en-US');
   const fmtMs = (x) => (x > 50 ? '–' : x < 0.01 ? '< 0.01 ms' : `${x.toFixed(2)} ms`);
   const setText = (sel, text) => {
@@ -747,7 +851,38 @@ const setupLidar = async () => {
     setText('#lab-v4', trf('lab.v4', fmt(state[S.TRACKS])));
     setText('#lab-v5', trf('lab.v5', state[S.HAS_GOAL] > 0 ? state[S.NAV] : 0, state[S.REMAIN].toFixed(1)));
     for (let i = 0; i < 6; i++) setText(`#lab-t${i + 1}`, fmtMs(state[S.MS + i]));
+    // 合計に占める割合。各行の下の線の長さに使う
+    const total = Math.max(0.001, state[S.MS + 5]);
+    stageRows.forEach((li, i) => li.style.setProperty('--share', `${Math.min(100, (state[S.MS + i] / total) * 100).toFixed(1)}%`));
     measureBlocked();
+  };
+
+  // ----- 自動の巡回 -----
+  // 操作モードを開いていない間は、ロボットが決まった地点を順に回る。何も操作しなくても、
+  // 経路計画と歩行者の回避が動いているところが見えるようにするため。
+  // 地点は、障害物のない開けた場所から選んである（perception/src/world.rs の配置を参照）
+  const PATROL = [
+    [5, -3],
+    [3, 8],
+    [-6, 3],
+    [-1, -6],
+  ];
+  const patrol = { next: 0, idle: 2.2, busy: 0 }; // 最初だけは、表示して 1 秒足らずで動き出す
+  const stepPatrol = (dt) => {
+    if (labOn || reduce) return;
+    if (state[S.HAS_GOAL] > 0) {
+      // 歩行者に囲まれるなどして長く着けないときは、あきらめて次の地点へ進む
+      patrol.busy += dt;
+      if (patrol.busy > 45) sim.clear_goal();
+      return;
+    }
+    patrol.busy = 0;
+    patrol.idle += dt;
+    if (patrol.idle < 3) return; // 着いたら少し止まってから、次へ向かう
+    patrol.idle = 0;
+    const [x, z] = PATROL[patrol.next];
+    patrol.next = (patrol.next + 1) % PATROL.length;
+    sim.set_goal(x, z);
   };
 
   // ----- 描画ループ。ヒーローが画面に見えている間だけ動かす -----
@@ -755,34 +890,49 @@ const setupLidar = async () => {
   let raf = 0;
   let onScreen = true;
   let failures = 0;
+  let dead = false;
   const frame = () => {
     const dt = Math.min(clock.getDelta(), 0.05);
     time += dt;
     try {
       const scanned = sim.tick(dt);
       refresh(); // tick の中でメモリが拡張されることがあるので、読む前に確かめる
+      stepPatrol(dt);
       if (scanned) onScan();
       render();
     } catch (e) {
       // 処理が異常終了したら最初の状態からやり直す。繰り返すようなら止める
       console.error(e);
-      if (++failures > 2) return;
+      if (++failures > 2) {
+        giveUp();
+        return;
+      }
       sim.reset();
       refresh(true);
     }
     raf = requestAnimationFrame(frame);
   };
   // 動きを減らす設定では、操作モードのときだけ動かす
-  const shouldRun = () => onScreen && (!reduce || labOn);
+  const shouldRun = () => !dead && onScreen && (!reduce || labOn);
   const sync = () => {
     cancelAnimationFrame(raf);
     raf = 0;
     if (shouldRun()) {
       clock.getDelta();
       raf = requestAnimationFrame(frame);
-    } else if (onScreen) {
+    } else if (onScreen && !dead) {
       render();
     }
+  };
+  // やり直しても失敗が続くときは、操作パネルを閉じ、WebGL が使えないときと同じ表示にして止める
+  const giveUp = () => {
+    dead = true;
+    raf = 0;
+    try {
+      if (labOn) setLab(false);
+    } catch (e) {}
+    hero.classList.remove('lidar-on');
+    hero.classList.add('no-gl');
   };
 
   // ----- 操作モードの UI -----
@@ -828,25 +978,32 @@ const setupLidar = async () => {
       orbit.el = view.el;
       orbit.dist = labDist();
       hero.scrollIntoView({ block: 'start' });
+      // 開くボタンは隠れるので、フォーカスをパネルへ移す（そのままだとページの先頭に戻ってしまう）
+      lab?.focus({ preventScroll: true });
     } else {
-      // 閉じたら、表示を元に戻してロボットを最初の位置へ帰す
+      // 閉じたら、表示を元に戻す。ロボットは少し止まってから、自動の巡回に戻る
       mat.uniforms.uMode.value = 0;
       press([...document.querySelectorAll('[data-view]')], $('[data-view="0"]'));
       setCost(false);
       setMore(false);
-      sim.set_goal(0, 0);
+      patrol.idle = 0;
+      patrol.busy = 0;
+      if (reduce) sim.clear_goal(); // 動きを減らす設定では、閉じると止まる。経路の線を残さない
     }
     hudAt = 0;
     resize();
     sync();
   };
   if (lab) {
-    $('#lab-open')?.addEventListener('click', () => setLab(!labOn));
-    $('#lab-close')?.addEventListener('click', () => {
+    const closeLab = () => {
+      // フォーカスがパネルの中（か、どこにもない）ときだけ、開くボタンへ戻す
+      const back = onScreen && (hero.contains(document.activeElement) || document.activeElement === document.body);
       setLab(false);
-      $('#lab-open')?.focus();
-    });
-    hero.addEventListener('keydown', (e) => e.key === 'Escape' && labOn && setLab(false));
+      if (back) $('#lab-open')?.focus({ preventScroll: true });
+    };
+    $('#lab-open')?.addEventListener('click', () => setLab(!labOn));
+    $('#lab-close')?.addEventListener('click', closeLab);
+    document.addEventListener('keydown', (e) => e.key === 'Escape' && labOn && closeLab());
     const viewBtns = [...document.querySelectorAll('[data-view]')];
     viewBtns.forEach((b) =>
       b.addEventListener('click', () => {
@@ -869,11 +1026,19 @@ const setupLidar = async () => {
     });
     $('#lab-zoom-in')?.addEventListener('click', () => (orbit.dist = clamp(orbit.dist * 0.8, 12, 60)));
     $('#lab-zoom-out')?.addEventListener('click', () => (orbit.dist = clamp(orbit.dist * 1.25, 12, 60)));
-    $('#lab-reset')?.addEventListener('click', () => {
+    let resets = 0;
+    $('#lab-reset')?.addEventListener('click', async () => {
+      const mine = ++resets;
       sim.reset();
       sim.show_costmap(costOn ? 1 : 0);
-      for (let i = 0; i < 40; i++) sim.tick(0.05);
-      refresh(true);
+      refresh(true); // 作り直すと配列の場所が変わりうるので、すぐに読み直す
+      // 追跡が出そろうまで 2 秒ぶん先に進める。一度に進めると画面が止まるので、数回に分ける
+      for (let i = 0; i < 4 && mine === resets; i++) {
+        for (let j = 0; j < 10; j++) sim.tick(0.05);
+        refresh();
+        if (i < 3) await new Promise((done) => setTimeout(done, 0));
+      }
+      if (mine !== resets) return;
       hudAt = 0;
       onScan();
     });
@@ -908,6 +1073,7 @@ const setupLidar = async () => {
     let pinch = 0;
     canvas.addEventListener('pointerdown', (e) => {
       if (!labOn) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return; // 右クリックや中クリックでは何もしない
       if (e.isPrimary) touches.clear(); // 離した通知が届かなかった指が残っていても、ここでやり直す
       try {
         canvas.setPointerCapture(e.pointerId);
@@ -928,6 +1094,7 @@ const setupLidar = async () => {
       const dy = e.clientY - p.y;
       p.x = e.clientX;
       p.y = e.clientY;
+      if (touches.size > 2) return; // 3 本以上の指（手のひらなど）では視点を動かさない
       if (touches.size === 2) {
         const [a, b] = [...touches.values()];
         const d = Math.hypot(a.x - b.x, a.y - b.y);
@@ -941,8 +1108,14 @@ const setupLidar = async () => {
       orbit.el = clamp(orbit.el + dy * 0.005, 0.16, 1.4);
     });
     const release = (e) => {
-      if (!touches.delete(e.pointerId) || !labOn) return;
-      if (e.type === 'pointerup' && !multi && travel < slop(e)) act(e);
+      const p = touches.get(e.pointerId);
+      if (!p) return;
+      touches.delete(e.pointerId);
+      pinch = 0; // 指の本数が変わったら、間隔を測り直す
+      if (!labOn || e.type !== 'pointerup') return;
+      // 動いた通知が届かないまま離れることがあるので、離した位置でも確かめる
+      travel = Math.max(travel, Math.hypot(e.clientX - p.sx, e.clientY - p.sy));
+      if (!multi && travel < slop(e)) act(e);
     };
     canvas.addEventListener('pointerup', release);
     canvas.addEventListener('pointercancel', release);
@@ -952,13 +1125,19 @@ const setupLidar = async () => {
 
   // 最初の画面から追跡が出ているよう、表示の前に 3 秒ぶん進めておく。
   // 一度に進めると画面が止まるので、数フレームに分ける
-  for (let i = 0; i < 6; i++) {
-    for (let j = 0; j < 10; j++) sim.tick(0.05);
-    if (!reduce && i < 5) await new Promise((done) => setTimeout(done, 16));
+  try {
+    for (let i = 0; i < 6; i++) {
+      for (let j = 0; j < 10; j++) sim.tick(0.05);
+      if (i < 5) await new Promise((done) => setTimeout(done, 16));
+    }
+    refresh(true);
+    onScan();
+    resize();
+  } catch (e) {
+    console.error(e);
+    hero.classList.add('no-gl');
+    return;
   }
-  refresh(true);
-  onScan();
-  resize();
   hero.classList.add('lidar-on');
 
   const onTheme = () => {

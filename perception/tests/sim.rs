@@ -352,3 +352,63 @@ fn survives_random_use() {
     assert_eq!(total_collisions, 0);
     assert!((total_false as f32) < 0.002 * total_scans as f32);
 }
+
+#[test]
+fn new_goal_survives_when_the_robot_is_at_the_end_of_the_old_path() {
+    let mut sim = Sim::new(11, 56, 1300, 0);
+    assert!(sim.planner.set_goal(12.0, -4.0));
+    for _ in 0..30 {
+        sim.tick(1.0 / 60.0);
+    }
+    let end = *sim.planner.path.last().expect("a path to the first goal");
+    // 前の経路の終点にいる状態を作る（歩行者が通り過ぎるのを終点で待っているときに当たる）
+    sim.world.ego.x = end[0];
+    sim.world.ego.z = end[1];
+    sim.world.ego.v = 0.0;
+    assert!(sim.planner.set_goal(-9.0, 6.0));
+    // 次のスキャンで経路を引き直すまでの間に、前の経路で「到着した」と判定してはいけない
+    sim.tick(1.0 / 60.0);
+    assert_eq!(sim.planner.goal, Some([-9.0, 6.0]), "the new goal was dropped");
+    let mut t = 0.0;
+    while sim.planner.goal.is_some() && t < 90.0 {
+        sim.tick(1.0 / 60.0);
+        t += 1.0 / 60.0;
+    }
+    let e = &sim.world.ego;
+    println!("re-targeted goal: {:.1} s, robot at ({:.2}, {:.2})", t, e.x, e.z);
+    assert!((e.x + 9.0).hypot(e.z - 6.0) < 0.5, "did not reach the new goal: ({}, {})", e.x, e.z);
+}
+
+#[test]
+fn non_finite_input_is_rejected() {
+    let mut sim = Sim::new(3, 30, 640, 3);
+    for v in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        assert!(!sim.planner.set_goal(v, 0.0));
+        assert!(!sim.planner.set_goal(0.0, v));
+        assert!(!sim.world.add_walker(v, 1.0));
+        assert!(!sim.world.add_walker(1.0, v));
+        assert!(!sim.world.add_obstacle(v, 1.0));
+        assert!(!sim.world.add_obstacle(1.0, v));
+        assert!(grid::cell_of(v, 0.0).is_none());
+        assert!(grid::cell_of(0.0, v).is_none());
+        sim.tick(v);
+    }
+    for _ in 0..120 {
+        sim.tick(1.0 / 60.0);
+    }
+    let e = &sim.world.ego;
+    assert!(e.x.is_finite() && e.z.is_finite() && e.yaw.is_finite());
+    assert!(sim.world.walkers.iter().all(|w| w.x.is_finite() && w.z.is_finite()));
+}
+
+#[test]
+fn ground_filter_writes_heights_for_a_tiny_scan() {
+    let mut filter = GroundFilter::new();
+    let mut rng = Rng::new(1);
+    // 点が 2 個しかなくても、前回の平面（最初は y = 0）からの高さを書く
+    let xyz = [1.0, 0.5, 2.0, -3.0, 0.0, 1.0];
+    let mut height = [9.0f32; 2];
+    filter.run(&xyz, 2, &mut rng, &mut height);
+    assert!((height[0] - 0.5).abs() < 1e-6 && height[1].abs() < 1e-6, "{height:?}");
+    assert_eq!(filter.ground_points, 1);
+}

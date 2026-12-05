@@ -67,7 +67,8 @@ impl Clusterer {
     fn cell(x: f32, z: f32, ex: f32, ez: f32) -> Option<usize> {
         let ix = ((x - ex + HALF) / CCELL).floor();
         let iz = ((z - ez + HALF) / CCELL).floor();
-        if ix < 1.0 || iz < 1.0 || ix >= (CN - 1) as f32 || iz >= (CN - 1) as f32 {
+        // 8 近傍を調べるので端の 1 セルは使わない。NaN もここで落とす
+        if !(ix >= 1.0 && iz >= 1.0 && ix < (CN - 1) as f32 && iz < (CN - 1) as f32) {
             return None;
         }
         Some(iz as usize * CN + ix as usize)

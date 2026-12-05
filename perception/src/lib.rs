@@ -110,7 +110,8 @@ impl Sim {
 
     /// dt 秒進める。新しいスキャンを処理したら true
     pub fn tick(&mut self, dt: f32) -> bool {
-        let dt = dt.clamp(0.0, 0.05);
+        // NaN は clamp を通り抜けるので、先に落とす
+        let dt = if dt.is_finite() { dt.clamp(0.0, 0.05) } else { 0.0 };
         self.planner.control(&mut self.world.ego, &self.tracker.tracks, dt, self.scan_age);
         self.world.step(dt);
         self.acc += dt;
@@ -334,6 +335,9 @@ pub extern "C" fn init(seed: u32, beams: u32, steps: u32, walkers: u32) {
 pub extern "C" fn reset() {
     let (seed, beams, steps, walkers) = sim().params;
     let viz = sim().planner.always_build;
+    // 古いほうを先に解放する。作ってから入れ替えると、その間だけ 2 つぶんのメモリが要り、
+    // WebAssembly のメモリは一度広がると縮まないので、広がったままになる
+    unsafe { *SIM.0.get() = None }
     unsafe { *SIM.0.get() = Some(Sim::new(seed, beams, steps, walkers)) }
     sim().planner.always_build = viz;
 }

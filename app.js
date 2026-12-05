@@ -21,6 +21,14 @@ const I18N = {
     'meta.description':
       'Takuma Mori — Robotic vision engineer working on perception, MLOps and vision-language models for autonomous mobility.',
     skip: 'Skip to main content',
+    'aria.sections': 'Sections',
+    'aria.theme': 'Switch between light and dark theme',
+    'aria.nav': 'Open or close the menu',
+    'aria.zoomIn': 'Zoom in',
+    'aria.zoomOut': 'Zoom out',
+    'aria.highlights': 'Highlights',
+    'aria.portrait': 'Portrait',
+    'aria.profiles': 'Profiles',
     brand: 'Takuma Mori',
     'nav.about': 'About',
     'nav.experience': 'Experience',
@@ -97,6 +105,7 @@ const I18N = {
     'lab.about': 'A small implementation written for this page.',
     team: 'Team',
     top: (p) => `Top ${p}%`,
+    'bar.note': 'Bars are on a log scale. The two ticks mark the top 10% and the top 1%.',
     'of.teams': (n) => `of ${n} teams`,
     'of.participants': (n) => `of ${n} participants`,
     'medal.gold': 'Gold',
@@ -112,6 +121,14 @@ const I18N = {
     'meta.title': '森 巧磨 — ロボットビジョンエンジニア',
     'meta.description': '森 巧磨（ロボットビジョンエンジニア）。自律移動ロボット・モビリティ向けの認識技術、MLOps、視覚言語モデルを研究開発しています。',
     skip: '本文へスキップ',
+    'aria.sections': '章',
+    'aria.theme': '明るい表示と暗い表示を切り替える',
+    'aria.nav': 'メニューを開閉する',
+    'aria.zoomIn': '拡大',
+    'aria.zoomOut': '縮小',
+    'aria.highlights': '主な数字',
+    'aria.portrait': '顔写真',
+    'aria.profiles': '外部のプロフィール',
     brand: '森 巧磨',
     'nav.about': 'プロフィール',
     'nav.experience': '経歴',
@@ -185,6 +202,7 @@ const I18N = {
     'lab.about': 'このページのために書いた、説明用の簡単な実装です。',
     team: 'チーム',
     top: (p) => `上位 ${p}%`,
+    'bar.note': 'バーは対数目盛りです。2 本の線は上位 10% と上位 1% の位置です。',
     'of.teams': (n) => `${n}チーム中`,
     'of.participants': (n) => `${n}名中`,
     'medal.gold': '金',
@@ -559,6 +577,8 @@ const renderers = {
       });
     }
     fillRail(ctx.rail, nav, medals);
+    // バーの目盛りの読み方を、バーのある最初の表のすぐ下に注記する
+    out.find((node) => node.querySelector?.('.lb-bar'))?.append(el('p', 'bar-note', t('bar.note')));
     return out;
   },
 
@@ -724,10 +744,13 @@ const buildBoard = (items) => {
     if (r.field) {
       const p = (r.rank / r.field) * 100;
       pct.append(el('span', 'lb-pct-num', t('top')(p < 10 ? p.toFixed(1) : String(Math.round(p)))));
+      // 上位 1% と上位 10% の差が長さに出るよう、対数の目盛りにする。
+      // 左端が上位 100%、右端が上位 0.1%。目盛りの線は上位 10% と 1% の位置
       const bar = el('span', 'lb-bar');
       const fill = el('i');
-      fill.style.width = `${Math.max(2, 100 - p).toFixed(1)}%`;
-      bar.append(fill);
+      const pos = (2 - Math.log10(Math.min(100, Math.max(0.1, p)))) / 3;
+      fill.style.width = `${(Math.max(0.02, pos) * 100).toFixed(1)}%`;
+      bar.append(fill, el('b', 't10'), el('b', 't1'));
       pct.append(bar, el('span', 'lb-field', t(`of.${r.unit}`)(fmtNum(r.field))));
     } else if (r.cat) {
       pct.append(el('span', 'lb-cat', escapeHtml(r.cat)));
@@ -751,7 +774,12 @@ const buildRatings = (items) => {
   items.forEach((r, i) => {
     const li = el('li', 'rating reveal');
     li.style.setProperty('--d', `${i * 0.06}s`);
-    li.append(el('span', 'rating-name', r.name || ''));
+    const name = el('span', 'rating-name', r.name || '');
+    $$('a[href^="http"]', name).forEach((a) => {
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+    });
+    li.append(name);
     const m = (r.value || r.title || '').match(/^([\s\S]*?)\s*[（(]([\s\S]*)[）)]\s*$/);
     const value = el('span', 'rating-value', m ? m[1] : r.value || r.title || '');
     const color = RATING_COLORS[value.textContent.trim().toLowerCase()];
@@ -782,7 +810,11 @@ const fetchMarkdown = async (file) => {
   throw new Error(`${file}: not found`);
 };
 
-const loadSection = async (container) => {
+// 読み込みごとに番号を振る。言語を続けて切り替えると、前の言語の読み込みが後から終わることが
+// あるので、最新でない読み込みの結果は捨てる
+let loadGen = 0;
+
+const loadSection = async (container, gen) => {
   const file = container.dataset.md;
   const kind = container.dataset.kind;
 
@@ -794,6 +826,7 @@ const loadSection = async (container) => {
   container.innerHTML = `<p class="md-status">${t('loading')}</p>`;
   try {
     const text = await fetchMarkdown(file);
+    if (gen !== loadGen) return;
 
     const root = document.createElement('div');
     root.innerHTML = window.marked.parse(text);
@@ -811,13 +844,16 @@ const loadSection = async (container) => {
     const nodes = render ? render(root, ctx) : Array.from(root.children);
     container.replaceChildren(...nodes);
   } catch (err) {
+    if (gen !== loadGen) return;
     console.error(err);
     container.innerHTML = `<p class="md-status error">${I18N[lang].loadError(escapeHtml(file))}</p>`;
   }
 };
 
 // 数値のカウントアップ
+const counting = new WeakMap();
 const animateCount = (node, target) => {
+  cancelAnimationFrame(counting.get(node));
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (reduce || !target) {
     node.textContent = String(target);
@@ -828,9 +864,9 @@ const animateCount = (node, target) => {
   const tick = (now) => {
     const t = Math.min(1, (now - start) / dur);
     node.textContent = String(Math.round(target * (1 - Math.pow(1 - t, 3))));
-    if (t < 1) requestAnimationFrame(tick);
+    if (t < 1) counting.set(node, requestAnimationFrame(tick));
   };
-  requestAnimationFrame(tick);
+  counting.set(node, requestAnimationFrame(tick));
 };
 
 const fillStats = () => {
@@ -863,7 +899,7 @@ const setupReveal = () => {
         }
       });
     },
-    { rootMargin: '0px 0px -8% 0px' }
+    { rootMargin: '0px' } // 画面に入ったらすぐに出す（下端に、まだ出ていない行が薄く残らないように）
   );
   targets.forEach((t) => io.observe(t));
 };
@@ -947,7 +983,7 @@ const setupTheme = () => {
         { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${radius}px at ${x}px ${y}px)`] },
         { duration: 520, easing: 'cubic-bezier(0.2, 0.7, 0.2, 1)', pseudoElement: '::view-transition-new(root)' }
       );
-    });
+    }).catch(() => {});
   });
 };
 
@@ -959,11 +995,14 @@ const applyStaticText = () => {
   $$('[data-i18n]').forEach((node) => {
     node.innerHTML = t(node.dataset.i18n);
   });
+  $$('[data-i18n-aria]').forEach((node) => node.setAttribute('aria-label', t(node.dataset.i18nAria)));
 };
 
 const loadAll = async () => {
+  const gen = ++loadGen;
   Object.keys(counts).forEach((k) => delete counts[k]);
-  await Promise.all($$('.md[data-md]').map(loadSection));
+  await Promise.all($$('.md[data-md]').map((container) => loadSection(container, gen)));
+  if (gen !== loadGen) return;
   fillStats();
   setupReveal();
   updateNav();
@@ -996,7 +1035,7 @@ $('.lang-toggle').addEventListener('click', () => setLang(lang === 'en' ? 'ja' :
 loadAll().then(() => {
   // ハッシュ付きURLで来た場合、コンテンツ読み込み後に位置を合わせ直す
   try {
-    if (window.location.hash) $(decodeURIComponent(window.location.hash))?.scrollIntoView();
+    if (window.location.hash) document.getElementById(decodeURIComponent(window.location.hash.slice(1)))?.scrollIntoView();
   } catch (e) {}
 });
 
