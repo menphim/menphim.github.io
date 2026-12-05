@@ -302,7 +302,7 @@ const setupDetection = () => {
 //    Rust で書いて WebAssembly にしてある（ソースは perception/）。
 //    ここでは、その結果を three.js で描くことと、操作の受け付けだけを行う。
 // ---------------------------------------------------------
-const WASM_URL = 'perception.wasm?v=2'; // 出力の並びを変えたら、古いキャッシュを使わないよう番号を上げる
+const WASM_URL = 'perception.wasm?v=3'; // 出力の並びを変えたら、古いキャッシュを使わないよう番号を上げる
 const SEED = 20261124;
 // perception/src/lib.rs の出力の並びに合わせる
 const POINT_STRIDE = 5; // x, y, z, 種類, 色分け用の番号

@@ -1,6 +1,6 @@
 //! 経路計画と障害物回避。
 //! 点群から作った地図（静止物）と、追跡中の歩行者の予測位置からコストマップを作り、
-//! A* で経路を引いて、その経路をなぞるようにロボットを動かす。
+//! A* で経路を引いて、pure pursuit でその経路をなぞるようにロボットを動かす。
 //! ロボット自身の位置と向きは分かっているものとする（自己位置推定は扱わない）。
 
 use crate::cluster::BAND_LO;
@@ -36,6 +36,8 @@ const FRONT_HALF_WIDTH: f32 = 0.5;
 const FRONT_RANGE: f32 = 2.5;
 /// 前方の点に対して、ロボットの中心からこの距離を空けて止まる [m]
 const FRONT_STOP: f32 = 0.8;
+/// 旋回の速さを決めるときの速度の下限 [m/s]。止まっている間も、先読み点のほうへ向きを直せるようにする
+const TURN_V_MIN: f32 = 0.5;
 
 pub struct Planner {
     evidence: Vec<u8>,
@@ -299,11 +301,15 @@ impl Planner {
                     alpha += core::f32::consts::TAU;
                 }
 
+                // Pure pursuit: いまの位置と向きから先読み点を通る円弧を求め、その円弧に沿って進む。
+                // 円弧の曲率は 2 sin(α) / L（α は先読み点の方向と向きの差、L は先読み点までの距離）
+                let mut kappa = None;
                 if alpha.abs() > 1.0 {
                     w_des = alpha.signum() * W_MAX * 0.9; // 向きが大きくずれているときは、その場で回る
                 } else {
                     v_des = V_MAX * (1.0 - 0.6 * alpha.abs());
-                    w_des = (2.4 * alpha).clamp(-W_MAX, W_MAX);
+                    let ld = (target[0] - ego.x).hypot(target[1] - ego.z).max(0.4);
+                    kappa = Some(2.0 * alpha.sin() / ld);
                 }
                 v_des = v_des.min((2.0 * 0.8 * to_goal).sqrt()); // 目的地の手前で減速する
                 if let Some(c) = grid::cell_of(ego.x, ego.z) {
@@ -334,6 +340,11 @@ impl Planner {
                     } else if closest < 1.3 && ahead {
                         v_des = v_des.min(0.5);
                     }
+                }
+
+                // 角速度 = 速度 × 曲率。速度は、上の減速をすべて反映したあとの値を使う
+                if let Some(kappa) = kappa {
+                    w_des = (v_des.max(TURN_V_MIN) * kappa).clamp(-W_MAX, W_MAX);
                 }
             }
         }
