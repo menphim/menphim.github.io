@@ -300,7 +300,7 @@ const setupDetection = () => {
 // 2. LiDAR の点群シーン
 //    点群の生成（LiDAR のシミュレーション）と、点群からの認識・追跡・経路計画は
 //    Rust で書いて WebAssembly にしてある（ソースは perception/）。
-//    ここでは、その結果を three.js で描くことと、操作の受け付けだけを行う。
+//    ここでは、その結果を three.js または Canvas 2D で描くことと、操作の受け付けだけを行う。
 // ---------------------------------------------------------
 const WASM_URL = 'perception.wasm?v=3'; // 出力の並びを変えたら、古いキャッシュを使わないよう番号を上げる
 const SEED = 20261124;
@@ -315,71 +315,33 @@ const S = { X: 0, Z: 1, YAW: 2, NAV: 4, GX: 5, GZ: 6, HAS_GOAL: 7, RAYS: 8, POIN
 
 const loadPerception = async () => {
   const imports = { env: { now: () => performance.now() } };
+  const request = new AbortController();
+  const timeout = setTimeout(() => request.abort(), 15000);
   try {
-    return (await WebAssembly.instantiateStreaming(fetch(WASM_URL), imports)).instance.exports;
-  } catch (e) {
-    // .wasm を application/wasm で返さないサーバーでは、全体を読み込んでから渡す
-    const bytes = await (await fetch(WASM_URL)).arrayBuffer();
-    return (await WebAssembly.instantiate(bytes, imports)).instance.exports;
+    const response = await fetch(WASM_URL, { signal: request.signal });
+    if (!response.ok) throw new Error(`WebAssembly: HTTP ${response.status}`);
+    if (WebAssembly.instantiateStreaming && response.headers.get('Content-Type') === 'application/wasm') {
+      return (await WebAssembly.instantiateStreaming(response, imports)).instance.exports;
+    }
+    return (await WebAssembly.instantiate(await response.arrayBuffer(), imports)).instance.exports;
+  } finally {
+    clearTimeout(timeout);
   }
 };
 
-const setupLidar = async () => {
-  const canvas = $('.lidar');
-  const hero = $('.hero');
+const narrow = window.matchMedia('(max-width: 920px)');
+const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+
+// 描画だけを切り替える。スキャン、経路計画、視点、入力の処理は両方で共通。
+const createWebGL = (THREE, canvas, small, maxPoints, GRID) => {
   const labelLayer = $('.lidar-labels');
-  if (!canvas || !hero) return;
-  // style.css を読み込めなかったときは始めない。キャンバスの表示の大きさを CSS が決めていないと、
-  // 描画用の大きさを合わせるたびに表示の大きさも変わり、際限なく大きくなって本文を押し出す
-  if (getComputedStyle(canvas).position !== 'absolute') return;
-
-  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let paused = reduce;
-  const small = window.innerWidth <= 920;
-
-  let THREE;
-  let renderer;
-  let sim;
-  try {
-    [THREE, sim] = await Promise.all([
-      import('https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js'),
-      loadPerception(),
-    ]);
-    // CSS の色をそのまま使う（色空間の変換をしない）
-    THREE.ColorManagement.enabled = false;
-    renderer = new THREE.WebGLRenderer({ canvas, antialias: !small, alpha: true });
-    renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
-  } catch (e) {
-    hero.classList.add('no-gl'); // WebGL か WebAssembly が使えない環境では、CSS の同心円だけを表示する
-    return;
-  }
+  THREE.ColorManagement.enabled = false;
+  const options = { alpha: true, antialias: !small };
+  const context = canvas.getContext('webgl2', options) || canvas.getContext('webgl', options);
+  if (!context) throw new Error('WebGL unavailable');
+  const renderer = new THREE.WebGLRenderer({ canvas, context, ...options });
+  renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, small ? 1.25 : 2));
-
-  // ----- シミュレーションと認識（WebAssembly）。スマホではビームの数を減らす -----
-  const beams = small ? 30 : 56;
-  const steps = small ? 640 : 1300;
-  const maxPoints = beams * steps;
-  sim.init(SEED, beams, steps, small ? 3 : 5);
-  const GRID = sim.costmap_size();
-
-  // WebAssembly のメモリを直接読む。メモリが拡張されると作り直しが要る
-  let buffer = null;
-  let state;
-  let tracks;
-  let trails;
-  let pathSrc;
-  let pointsSrc;
-  let costSrc;
-  const refresh = (force) => {
-    if (!force && buffer === sim.memory.buffer) return;
-    buffer = sim.memory.buffer;
-    state = new Float32Array(buffer, sim.state_ptr(), STATE_LEN);
-    tracks = new Float32Array(buffer, sim.tracks_ptr(), MAX_TRACKS * TRACK_STRIDE);
-    trails = new Float32Array(buffer, sim.trails_ptr(), MAX_TRACKS * TRAIL * 2);
-    pathSrc = new Float32Array(buffer, sim.path_ptr(), MAX_PATH * 2);
-    pointsSrc = new Float32Array(buffer, sim.points_ptr(), maxPoints * POINT_STRIDE);
-    costSrc = new Uint8Array(buffer, sim.costmap_ptr(), GRID * GRID);
-  };
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(46, 1, 0.1, 300);
@@ -591,27 +553,9 @@ const setupLidar = async () => {
     return { box, heading, group, trail, trailPos, trailCol, label, text: '' };
   });
 
-  // ----- 操作モード（ロボットを動かす・歩行者や障害物を足す） -----
-  const lab = $('#lab');
-  let labOn = false;
-  let tool = 'goal';
-  let costOn = false;
-  // ラベルを出さない領域（見出しの文字・操作パネル・数値の帯の上）
-  let blocked = [];
-  const measureBlocked = () => {
-    const c = canvas.getBoundingClientRect();
-    blocked = [labOn ? lab : $('.hero-copy'), $('.stats'), $('.hero-actions'), $('.hero-top'), $('.site-header')]
-      .map((el) => el?.getBoundingClientRect())
-      .filter((r) => r && r.width)
-      .map((r) => ({ l: r.left - c.left - 70, r: r.right - c.left + 70, t: r.top - c.top - 6, b: r.bottom - c.top + 34 }));
-  };
-
   const v = new THREE.Vector3();
-  const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
   const placed = []; // このフレームで置いたラベルの範囲
-  // 狭い画面では、操作モードの間だけラベルを出す（style.css の .trk と合わせる）
-  const narrow = window.matchMedia('(max-width: 920px)');
-  const placeTracks = () => {
+  const placeTracks = ({ state, tracks, trails }, labOn, blocked) => {
     const w = canvas.clientWidth;
     const h = canvas.clientHeight;
     const labels = labOn || !narrow.matches;
@@ -738,7 +682,375 @@ const setupLidar = async () => {
       k.trail.geometry.attributes.color.needsUpdate = true;
     }
   };
-  applyTheme();
+
+  const resize = (w, h, ox, oy) => {
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.setViewOffset(w, h, ox, oy, w, h);
+    camera.updateProjectionMatrix();
+    mat.uniforms.uScale.value = Math.max(24, Math.min(h, 980) * 0.064);
+  };
+
+  const draw = (view, data, labOn, blocked) => {
+    const { state } = data;
+    const ex = state[S.X];
+    const ez = state[S.Z];
+    camera.position.set(
+      view.x + Math.cos(view.az) * Math.cos(view.el) * view.dist,
+      Math.sin(view.el) * view.dist,
+      view.z + Math.sin(view.az) * Math.cos(view.el) * view.dist
+    );
+    camera.lookAt(view.x, 0.8, view.z);
+    camera.updateMatrixWorld();
+
+    ego.position.set(ex, 0, ez);
+    ego.rotation.y = -state[S.YAW];
+    rings.position.set(ex, 0, ez);
+    mat.uniforms.uEgo.value.set(ex, ez);
+    if (ping.visible) {
+      pingT += 0.03;
+      ping.scale.setScalar(0.3 + pingT * 1.2);
+      pingMat.opacity = Math.max(0, 1 - pingT);
+      ping.visible = pingT < 1;
+    }
+    placeTracks(data, labOn, blocked);
+    renderer.render(scene, camera);
+  };
+
+  const scan = ({ state, pointsSrc, pathSrc, costSrc }) => {
+    const n = state[S.POINTS];
+    pointData.set(pointsSrc.subarray(0, n * POINT_STRIDE));
+    if (pointBuf.clearUpdateRanges) {
+      pointBuf.clearUpdateRanges();
+      pointBuf.addUpdateRange(0, n * POINT_STRIDE);
+    }
+    pointBuf.needsUpdate = true;
+    geo.setDrawRange(0, n);
+
+    const pn = state[S.PATH_N];
+    pathLine.visible = pn > 1;
+    if (pn > 1) {
+      for (let i = 0; i < pn; i++) {
+        pathPos[i * 3] = pathSrc[i * 2];
+        pathPos[i * 3 + 1] = 0.04;
+        pathPos[i * 3 + 2] = pathSrc[i * 2 + 1];
+      }
+      pathGeo.attributes.position.needsUpdate = true;
+      pathGeo.setDrawRange(0, pn);
+    }
+    goalMark.visible = state[S.HAS_GOAL] > 0;
+    goalMark.position.set(state[S.GX], 0, state[S.GZ]);
+
+    if (costPlane.visible) {
+      for (let i = 0; i < GRID * GRID; i++) costData[i * 4] = costSrc[i];
+      costTex.needsUpdate = true;
+    }
+  };
+
+  const caster = new THREE.Raycaster();
+  const ndc = new THREE.Vector2();
+  const ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  const hit = new THREE.Vector3();
+  return {
+    resize, draw, scan, applyTheme,
+    groundAt(x, y) {
+      ndc.set(x / canvas.clientWidth * 2 - 1, 1 - y / canvas.clientHeight * 2);
+      caster.setFromCamera(ndc, camera);
+      return caster.ray.intersectPlane(ground, hit);
+    },
+    pingAt(x, z) {
+      ping.position.set(x, 0, z);
+      ping.visible = true;
+      pingT = 0;
+    },
+    setMode(mode) { mat.uniforms.uMode.value = mode; },
+    setCost(on) { costPlane.visible = on; },
+    clearGoal() { pathLine.visible = goalMark.visible = false; },
+  };
+};
+
+// WebGL が使えないときは、斜め上からの平行投影で描く。
+// 地面の描画とクリックの逆変換に同じ行列を使い、回転・ズーム後も位置を合わせる。
+const createCanvas = (canvas, grid) => {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas 2D unavailable');
+  const map = document.createElement('canvas');
+  map.width = map.height = grid;
+  const cells = map.getContext('2d');
+  const dpr = Math.min(devicePixelRatio || 1, 1.5);
+  const colors = {};
+  const clusters = Array.from({ length: 24 }, (_, i) => `hsl(${i * 137.5} 72% 54%)`);
+  let width, height, cx, cy, inverse;
+  let mode = 0;
+  let cost = false;
+  let goal = false;
+  let ping;
+
+  const applyTheme = () => {
+    for (const key of ['bg', 'text', 'pc-ground', 'pc-low', 'pc-mid', 'pc-high', 'accent-text', 'accent-2', 'cost-high']) {
+      colors[key] = cssVar('--' + key);
+    }
+  };
+  const scan = ({ state, costSrc }) => {
+    goal = !!state[S.HAS_GOAL];
+    if (!cost) return;
+    cells.clearRect(0, 0, grid, grid);
+    for (let i = 0; i < costSrc.length; i++) {
+      const c = costSrc[i];
+      if (!c) continue;
+      cells.fillStyle = c > 110 ? colors['cost-high'] : colors['accent-2'];
+      cells.globalAlpha = 0.1 + c / 600;
+      cells.fillRect(i % grid, Math.floor(i / grid), 1, 1);
+    }
+  };
+  const draw = (view, { state, pointsSrc, tracks, trails, pathSrc }, labOn, blocked) => {
+    const scale = height / view.dist;
+    const sin = Math.sin(view.az), cos = Math.cos(view.az);
+    const tilt = Math.sin(view.el), up = scale * Math.cos(view.el);
+    const a = scale * sin, b = scale * tilt * cos, c = -scale * cos, d = scale * tilt * sin;
+    const tx = cx - a * view.x - c * view.z;
+    const ty = cy - b * view.x - d * view.z + up * 0.8;
+    const ground = new DOMMatrix([a, b, c, d, tx, ty]);
+    inverse = ground.inverse();
+    const ex = state[S.X], ez = state[S.Z];
+    const nav = colors['accent-2'], track = colors['accent-text'];
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    ctx.save();
+    ctx.transform(a, b, c, d, tx, ty);
+    ctx.lineWidth = 1 / scale;
+    const circle = (x, z, r) => {
+      ctx.beginPath();
+      ctx.arc(x, z, r, 0, 2 * Math.PI);
+      ctx.stroke();
+    };
+    if (cost) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(0, 0, 23, 0, 2 * Math.PI);
+      ctx.clip();
+      ctx.drawImage(map, -24, -24, 48, 48);
+      ctx.restore();
+    }
+    ctx.strokeStyle = colors['pc-ground'];
+    ctx.globalAlpha = 0.4;
+    for (const r of [10, 20, 30]) circle(ex, ez, r);
+    ctx.restore();
+
+    // 低負荷にするため、表示する点だけを間引く。認識・経路計画は全点を使う。
+    const n = state[S.POINTS];
+    const step = POINT_STRIDE * Math.max(1, Math.ceil(n / 14000));
+    for (let i = 0; i < n * POINT_STRIDE; i += step) {
+      const x = pointsSrc[i], y = pointsSrc[i + 1], z = pointsSrc[i + 2];
+      const px = a * x + c * z + tx, py = b * x + d * z + ty - up * y;
+      if (px < 0 || py < 0 || px >= width || py >= height) continue;
+      const cls = pointsSrc[i + 3], key = pointsSrc[i + 4];
+      let color = colors['pc-ground'];
+      if (cls === 3) color = track;
+      else if (cls && mode === 0) color = colors[y < 1 ? 'pc-low' : y < 2.5 ? 'pc-mid' : 'pc-high'];
+      else if (cls) color = mode === 2 && key ? clusters[key % clusters.length] : nav;
+      ctx.fillStyle = color;
+      ctx.globalAlpha = cls ? 0.88 : 0.5;
+      const size = cls === 3 ? 3 : 1.5;
+      ctx.fillRect(Math.round(px), Math.round(py), size, size);
+    }
+    ctx.globalAlpha = 1;
+    ctx.save();
+    ctx.transform(a, b, c, d, tx, ty);
+    ctx.lineWidth = 1.8 / scale;
+    ctx.strokeStyle = nav;
+    if (goal) {
+      ctx.beginPath();
+      ctx.moveTo(ex, ez);
+      for (let i = 0; i < state[S.PATH_N]; i++) ctx.lineTo(pathSrc[i * 2], pathSrc[i * 2 + 1]);
+      ctx.stroke();
+      circle(state[S.GX], state[S.GZ], 0.45);
+    }
+    if (ping) {
+      const age = (performance.now() - ping.start) / 600;
+      if (age >= 1) ping = null;
+      else circle(ping.x, ping.z, 0.35 + age);
+    }
+    circle(ex, ez, 0.85);
+    ctx.translate(ex, ez);
+    ctx.rotate(state[S.YAW]);
+    ctx.fillStyle = nav;
+    ctx.fillRect(-0.45, -0.35, 0.9, 0.7);
+    ctx.beginPath();
+    ctx.moveTo(1.4, 0);
+    ctx.lineTo(0.72, -0.32);
+    ctx.lineTo(0.72, 0.32);
+    ctx.fill();
+    ctx.restore();
+    const robotX = a * ex + c * ez + tx, robotY = b * ex + d * ez + ty;
+    ctx.strokeStyle = colors.text;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(robotX, robotY);
+    ctx.lineTo(robotX, robotY - up * 1.9);
+    ctx.stroke();
+    ctx.fillStyle = nav;
+    ctx.fillRect(robotX - 5, robotY - up * 1.9 - 2, 10, 5);
+
+    ctx.font = '11px monospace';
+    ctx.strokeStyle = track;
+    ctx.lineWidth = 1.3;
+    const occupied = [{ x: robotX, y: robotY - up, h: up + 18 }];
+    for (let i = 0; i < state[S.TRACKS]; i++) {
+      const t = i * TRACK_STRIDE;
+      const x = tracks[t + 2], z = tracks[t + 3];
+      const px = a * x + c * z + tx, py = b * x + d * z + ty;
+      const r = Math.max(5, scale * 0.39), h = up * tracks[t + 7] + r * tilt;
+      ctx.globalAlpha = tracks[t + 1] ? 0.4 : 1;
+      ctx.strokeRect(px - r, py - h, r * 2, h + r * tilt);
+      ctx.beginPath();
+      ctx.moveTo(px, py);
+      for (let j = 0; j < TRAIL; j++) {
+        const k = (i * TRAIL + j) * 2;
+        ctx.lineTo(a * trails[k] + c * trails[k + 1] + tx, b * trails[k] + d * trails[k + 1] + ty);
+      }
+      ctx.globalAlpha = 0.35;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      if (!labOn && narrow.matches) continue;
+      const y = py - h - 12;
+      if (px < 26 || px > width - 26 || y < 10 || y > height - 10) continue;
+      if (blocked.some((box) => px > box.l && px < box.r && y > box.t - 4 && y < box.b)) continue;
+      if (occupied.some((p) => Math.abs(px - p.x) < 52 && Math.abs(y - p.y) < p.h + 10)) continue;
+      occupied.push({ x: px, y, h: 10 });
+      ctx.fillStyle = colors.bg;
+      ctx.fillRect(px - 23, y - 9, 46, 18);
+      ctx.fillStyle = track;
+      ctx.fillText('ID ' + String(tracks[t]).padStart(2, '0'), px - 17, y + 4);
+    }
+  };
+  return {
+    applyTheme, scan, draw,
+    resize(w, h, ox, oy) {
+      width = w;
+      height = h;
+      cx = w / 2 - ox;
+      cy = h / 2 - oy;
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+    },
+    groundAt(x, y) {
+      const p = inverse?.transformPoint({ x, y });
+      return p && { x: p.x, z: p.y };
+    },
+    pingAt(x, z) { ping = { x, z, start: performance.now() }; },
+    setMode(value) { mode = value; },
+    setCost(on) { cost = on; },
+    clearGoal() { goal = false; },
+  };
+};
+
+const setLabText = (selector, key) => {
+  const node = $(selector);
+  node.dataset.i18n = key;
+  node.textContent = tr(key);
+};
+
+const failLab = (key, error) => {
+  console.warn('LiDAR:', error);
+  const hero = $('.hero');
+  hero.classList.remove('lidar-on', 'lab-on');
+  hero.classList.add('no-gl');
+  setLabText('#lab-status', key);
+  setLabText('#lab-open span', 'lab.reload');
+  const open = $('#lab-open');
+  open.disabled = false;
+  open.onclick = () => location.reload();
+};
+
+const setupLidar = async () => {
+  let canvas = $('.lidar');
+  const hero = $('.hero');
+  if (!canvas || !hero) return;
+  // style.css を読み込めなかったときは始めない。キャンバスの表示の大きさを CSS が決めていないと、
+  // 描画用の大きさを合わせるたびに表示の大きさも変わり、際限なく大きくなって本文を押し出す
+  if (getComputedStyle(canvas).position !== 'absolute') {
+    failLab('lab.cssError', 'Missing stylesheet');
+    return;
+  }
+
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let paused = reduce;
+  const small = window.innerWidth <= 920;
+
+  // 外部の three.js を待ち続けない。読み込めなければ Canvas で同じ点群を描く。
+  const three = import('https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js')
+    .catch((error) => {
+      console.warn('LiDAR: three.js', error);
+      return null;
+    });
+  let sim;
+  try {
+    sim = await loadPerception();
+  } catch (error) {
+    failLab('lab.wasmError', error);
+    return;
+  }
+  const THREE = await Promise.race([three, new Promise((resolve) => setTimeout(resolve, 5000))]);
+  // ----- シミュレーションと認識（WebAssembly）。スマホではビームの数を減らす -----
+  const beams = small ? 30 : 56;
+  const steps = small ? 640 : 1300;
+  const maxPoints = beams * steps;
+  sim.init(SEED, beams, steps, small ? 3 : 5);
+  const GRID = sim.costmap_size();
+
+  let graphics;
+  if (THREE) {
+    try {
+      graphics = createWebGL(THREE, canvas, small, maxPoints, GRID);
+    } catch (error) {
+      console.warn('LiDAR: WebGL', error);
+      // 同じ canvas で WebGL から 2D に切り替えられないので、新しい要素を使う
+      const fresh = canvas.cloneNode(false);
+      canvas.replaceWith(fresh);
+      canvas = fresh;
+      $('.lidar-labels').replaceChildren();
+    }
+  }
+  const lightweight = !graphics;
+  if (lightweight) {
+    graphics = createCanvas(canvas, GRID);
+    setLabText('#lab-status', THREE ? 'lab.noWebGL' : 'lab.noThree');
+  }
+  graphics.applyTheme();
+
+  // WebAssembly のメモリを直接読む。メモリが拡張されると作り直しが要る
+  let buffer = null;
+  let state;
+  let data;
+  const refresh = (force) => {
+    if (!force && buffer === sim.memory.buffer) return;
+    buffer = sim.memory.buffer;
+    state = new Float32Array(buffer, sim.state_ptr(), STATE_LEN);
+    data = {
+      state,
+      tracks: new Float32Array(buffer, sim.tracks_ptr(), MAX_TRACKS * TRACK_STRIDE),
+      trails: new Float32Array(buffer, sim.trails_ptr(), MAX_TRACKS * TRAIL * 2),
+      pathSrc: new Float32Array(buffer, sim.path_ptr(), MAX_PATH * 2),
+      pointsSrc: new Float32Array(buffer, sim.points_ptr(), maxPoints * POINT_STRIDE),
+      costSrc: new Uint8Array(buffer, sim.costmap_ptr(), GRID * GRID),
+    };
+  };
+
+  // ----- 操作モード（ロボットを動かす・歩行者や障害物を足す） -----
+  const lab = $('#lab');
+  let labOn = false;
+  let tool = 'goal';
+  let costOn = false;
+  // ラベルを出さない領域（見出しの文字・操作パネル・数値の帯の上）
+  let blocked = [];
+  const measureBlocked = () => {
+    const c = canvas.getBoundingClientRect();
+    blocked = [labOn ? lab : $('.hero-copy'), $('.stats'), $('.hero-actions'), $('.hero-top'), $('.site-header')]
+      .map((el) => el?.getBoundingClientRect())
+      .filter((r) => r && r.width)
+      .map((r) => ({ l: r.left - c.left - 70, r: r.right - c.left + 70, t: r.top - c.top - 6, b: r.bottom - c.top + 34 }));
+  };
 
   // シーンの中心をどこに置くか。
   // 広い画面は文字やパネルが左にあるので、右に寄せる。
@@ -755,8 +1067,6 @@ const setupLidar = async () => {
     if (labOn && short !== wasShort) orbit.dist = labDist();
     if (!labOn && paused) view.dist = patrolDist();
     wasShort = short;
-    renderer.setSize(w, h, false);
-    camera.aspect = w / h;
     let ox = 0;
     let oy = 0;
     const dock = labOn && lab ? lab.getBoundingClientRect() : null;
@@ -768,9 +1078,7 @@ const setupLidar = async () => {
       ox = -Math.min(w * 0.215, 318);
       oy = h * 0.055;
     }
-    camera.setViewOffset(w, h, ox, oy, w, h);
-    camera.updateProjectionMatrix();
-    mat.uniforms.uScale.value = Math.max(24, Math.min(h, 980) * 0.064);
+    graphics.resize(w, h, ox, oy);
     measureBlocked();
   };
 
@@ -810,26 +1118,7 @@ const setupLidar = async () => {
     const ez = state[S.Z];
     view.x += (ex - view.x) * 0.05;
     view.z += (ez - view.z) * 0.05;
-    camera.position.set(
-      view.x + Math.cos(view.az) * Math.cos(view.el) * view.dist,
-      Math.sin(view.el) * view.dist,
-      view.z + Math.sin(view.az) * Math.cos(view.el) * view.dist
-    );
-    camera.lookAt(view.x, 0.8, view.z);
-    camera.updateMatrixWorld();
-
-    ego.position.set(ex, 0, ez);
-    ego.rotation.y = -state[S.YAW];
-    rings.position.set(ex, 0, ez);
-    mat.uniforms.uEgo.value.set(ex, ez);
-    if (ping.visible) {
-      pingT += 0.03;
-      ping.scale.setScalar(0.3 + pingT * 1.2);
-      pingMat.opacity = Math.max(0, 1 - pingT);
-      ping.visible = pingT < 1;
-    }
-    placeTracks();
-    renderer.render(scene, camera);
+    graphics.draw(view, data, labOn, blocked);
   };
 
   // ----- 新しいスキャンが出るたびに、点群・経路・コストマップを描画用に写す -----
@@ -843,32 +1132,7 @@ const setupLidar = async () => {
   let hudAt = -Infinity;
   const onScan = () => {
     const n = state[S.POINTS];
-    pointData.set(pointsSrc.subarray(0, n * POINT_STRIDE));
-    if (pointBuf.clearUpdateRanges) {
-      pointBuf.clearUpdateRanges();
-      pointBuf.addUpdateRange(0, n * POINT_STRIDE);
-    }
-    pointBuf.needsUpdate = true;
-    geo.setDrawRange(0, n);
-
-    const pn = state[S.PATH_N];
-    pathLine.visible = pn > 1;
-    if (pn > 1) {
-      for (let i = 0; i < pn; i++) {
-        pathPos[i * 3] = pathSrc[i * 2];
-        pathPos[i * 3 + 1] = 0.04;
-        pathPos[i * 3 + 2] = pathSrc[i * 2 + 1];
-      }
-      pathGeo.attributes.position.needsUpdate = true;
-      pathGeo.setDrawRange(0, pn);
-    }
-    goalMark.visible = state[S.HAS_GOAL] > 0;
-    goalMark.position.set(state[S.GX], 0, state[S.GZ]);
-
-    if (costOn) {
-      for (let i = 0; i < GRID * GRID; i++) costData[i * 4] = costSrc[i];
-      costTex.needsUpdate = true;
-    }
+    graphics.scan(data);
 
     // 数値の表示は 1 秒に 2 回だけ書き換える（毎回だと数字がちらつく）
     const now = performance.now();
@@ -919,13 +1183,19 @@ const setupLidar = async () => {
   };
 
   // ----- 描画ループ。ヒーローが画面に見えている間だけ動かす -----
-  const clock = new THREE.Clock();
+  let lastFrame = 0;
   let raf = 0;
   let onScreen = true;
   let failures = 0;
   let dead = false;
-  const frame = () => {
-    const dt = Math.min(clock.getDelta(), 0.05);
+  const frame = (now) => {
+    // 軽量表示では CPU の負荷を抑える。スキャン周期は従来どおり 10 Hz。
+    if (lightweight && now - lastFrame < 30) {
+      raf = requestAnimationFrame(frame);
+      return;
+    }
+    const dt = Math.min(Math.max(0, now - lastFrame) / 1000, 0.05);
+    lastFrame = now;
     time += dt;
     try {
       const scanned = sim.tick(dt);
@@ -951,21 +1221,20 @@ const setupLidar = async () => {
     cancelAnimationFrame(raf);
     raf = 0;
     if (shouldRun()) {
-      clock.getDelta();
+      lastFrame = performance.now();
       raf = requestAnimationFrame(frame);
     } else if (onScreen && !dead) {
       render();
     }
   };
-  // やり直しても失敗が続くときは、操作パネルを閉じ、WebGL が使えないときと同じ表示にして止める
+  // やり直しても失敗が続くときは操作パネルを閉じて再読み込みを案内する
   const giveUp = () => {
     dead = true;
     raf = 0;
     try {
       if (labOn) setLab(false);
     } catch (e) {}
-    hero.classList.remove('lidar-on');
-    hero.classList.add('no-gl');
+    failLab('lab.error', 'simulation stopped');
   };
 
   // 自動巡回だけを一時停止。操作モードでは動かし、閉じると元の設定に戻す。
@@ -1008,7 +1277,7 @@ const setupLidar = async () => {
   const press = (buttons, active) => buttons.forEach((b) => b.setAttribute('aria-pressed', String(b === active)));
   const setCost = (on) => {
     costOn = on;
-    costPlane.visible = on;
+    graphics.setCost(on);
     sim.show_costmap(on ? 1 : 0);
     $('#lab-cost')?.setAttribute('aria-pressed', String(on));
   };
@@ -1030,7 +1299,7 @@ const setupLidar = async () => {
       lab?.focus({ preventScroll: true });
     } else {
       // 閉じたら、表示を元に戻す。ロボットは少し止まってから、自動の巡回に戻る
-      mat.uniforms.uMode.value = 0;
+      graphics.setMode(0);
       press([...document.querySelectorAll('[data-view]')], $('[data-view="0"]'));
       setCost(false);
       setMore(false);
@@ -1038,7 +1307,7 @@ const setupLidar = async () => {
       patrol.busy = 0;
       if (paused) {
         sim.clear_goal();
-        pathLine.visible = goalMark.visible = false;
+        graphics.clearGoal();
       }
     }
     hudAt = -Infinity;
@@ -1052,13 +1321,13 @@ const setupLidar = async () => {
       setLab(false);
       if (back) $('#lab-open')?.focus({ preventScroll: true });
     };
-    $('#lab-open')?.addEventListener('click', () => setLab(!labOn));
+    $('#lab-open').onclick = () => setLab(!labOn);
     $('#lab-close')?.addEventListener('click', closeLab);
     document.addEventListener('keydown', (e) => e.key === 'Escape' && labOn && closeLab());
     const viewBtns = [...document.querySelectorAll('[data-view]')];
     viewBtns.forEach((b) =>
       b.addEventListener('click', () => {
-        mat.uniforms.uMode.value = Number(b.dataset.view);
+        graphics.setMode(Number(b.dataset.view));
         press(viewBtns, b);
       })
     );
@@ -1073,7 +1342,7 @@ const setupLidar = async () => {
     more?.addEventListener('click', () => {
       setMore(!lab.classList.contains('more'));
       resize(); // 帯の高さが変わるので、シーンの中心を置き直す
-      if (!raf) render();
+      if (!dead && !raf) render();
     });
     $('#lab-zoom-in')?.addEventListener('click', () => (orbit.dist = clamp(orbit.dist * 0.8, 12, 60)));
     $('#lab-zoom-out')?.addEventListener('click', () => (orbit.dist = clamp(orbit.dist * 1.25, 12, 60)));
@@ -1094,25 +1363,18 @@ const setupLidar = async () => {
       onScan();
     });
 
-    // 地面のクリック位置を求める
-    const caster = new THREE.Raycaster();
-    const ndc = new THREE.Vector2();
-    const ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-    const hit = new THREE.Vector3();
+
     const act = (e) => {
       const r = canvas.getBoundingClientRect();
-      ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
-      caster.setFromCamera(ndc, camera);
-      if (!caster.ray.intersectPlane(ground, hit)) return;
+      const hit = graphics.groundAt(e.clientX - r.left, e.clientY - r.top);
+      if (!hit) return;
       const ok =
         tool === 'goal' ? sim.set_goal(hit.x, hit.z) : tool === 'walker' ? sim.add_walker(hit.x, hit.z) : sim.add_obstacle(hit.x, hit.z);
       if (!ok) {
         flashHint(tool === 'goal' ? 'lab.no.goal' : 'lab.no.place');
         return;
       }
-      ping.position.set(hit.x, 0, hit.z);
-      ping.visible = true;
-      pingT = 0;
+      graphics.pingAt(hit.x, hit.z);
     };
 
     // ドラッグで視点を回す。押した位置からほとんど動かさずに離したら、クリック（タップ）として扱う。
@@ -1176,30 +1438,27 @@ const setupLidar = async () => {
 
   // 最初の画面から追跡が出ているよう、表示の前に 3 秒ぶん進めておく。
   // 一度に進めると画面が止まるので、数フレームに分ける
-  try {
-    for (let i = 0; i < 6; i++) {
-      for (let j = 0; j < 10; j++) sim.tick(0.05);
-      if (i < 5) await new Promise((done) => setTimeout(done, 16));
-    }
-    refresh(true);
-    onScan();
-    resize();
-  } catch (e) {
-    console.error(e);
-    hero.classList.add('no-gl');
-    return;
+  for (let i = 0; i < 6; i++) {
+    for (let j = 0; j < 10; j++) sim.tick(0.05);
+    if (i < 5) await new Promise((done) => setTimeout(done, 16));
   }
+  refresh(true);
+  onScan();
+  resize();
+  render();
+  setLabText('#lab-open span', 'lab.open');
+  $('#lab-open').disabled = false;
   hero.classList.add('lidar-on');
 
   const onTheme = () => {
-    applyTheme();
-    if (!raf) render();
+    graphics.applyTheme();
+    if (!dead && !raf) render();
   };
   new MutationObserver(onTheme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', onTheme);
   new ResizeObserver(() => {
     resize();
-    if (!raf) render();
+    if (!dead && !raf) render();
   }).observe(canvas);
   const layout = new ResizeObserver(measureBlocked);
   for (const selector of ['.hero-copy', '.hero-top', '.hero-actions']) layout.observe($(selector));
@@ -1211,4 +1470,6 @@ const setupLidar = async () => {
 
 setupDetection();
 // 背景は本文の表示を優先して、ブラウザが空いたときに読み込む
-(window.requestIdleCallback || ((fn) => setTimeout(fn, 300)))(() => setupLidar());
+const startLidar = () => setupLidar().catch((error) => failLab('lab.error', error));
+if (window.requestIdleCallback) window.requestIdleCallback(startLidar, { timeout: 1000 });
+else setTimeout(startLidar, 300);

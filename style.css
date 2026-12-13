@@ -414,7 +414,7 @@ a {
   pointer-events: none;
 }
 
-/* WebGL が使えないとき: 点群の代わりに距離の同心円だけを敷く */
+/* デモ自体を開始できないとき: 点群の代わりに距離の同心円だけを敷く */
 .hero.no-gl .lidar {
   background: repeating-radial-gradient(circle at 70% 56%, transparent 0 27px, var(--line) 27px 28px);
   -webkit-mask-image: radial-gradient(circle at 70% 56%, #000 0, transparent 62%);
@@ -908,17 +908,23 @@ a {
   margin-top: 32px;
 }
 
-.hero:not(.lidar-on) #lab-open {
-  visibility: hidden;
+#lab-open:disabled {
+  cursor: wait;
+  opacity: 0.7;
 }
 
-.hero.no-gl #lab-open {
+#lab-status {
+  grid-column: 1 / -1;
+  order: 2;
+  align-self: start;
+  margin: 10px 0 0;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+#lab-status:empty, .lab-on #lab-status, .no-gl #lab-open svg {
   display: none;
-}
-
-.hero.no-gl .btn.ghost {
-  background: var(--ui-fill);
-  color: var(--ui-ink);
 }
 
 .btn {
