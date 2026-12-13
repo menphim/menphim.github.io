@@ -21,6 +21,7 @@ const I18N = {
     'meta.description':
       'Takuma Mori — Robotic vision engineer working on perception, MLOps and vision-language models for autonomous mobility.',
     skip: 'Skip to main content',
+    contents: 'Jump to a category',
     'aria.sections': 'Sections',
     'aria.theme': 'Switch between light and dark theme',
     'aria.nav': 'Open or close the menu',
@@ -37,12 +38,8 @@ const I18N = {
     'nav.contest': 'Contests',
     'nav.achievement': 'Awards',
     'hero.kicker': 'Robotic Vision Engineer',
-    'hero.title': 'Perception for<br /><span class="hl">autonomous mobility.</span>',
-    'hero.lede':
-      'I research and develop perception models — object detection, multi-object tracking and segmentation — and the MLOps pipelines that keep improving them.',
+    'hero.lede': 'I build systems that help mobile robots detect objects, track people and understand their surroundings.',
     'hero.cta': 'View research',
-    'focus.label': 'Current focus',
-    'focus.text': 'MLOps &amp; continual learning for perception in autonomous mobility, and vision-language models.',
     'stat.research': 'Publications',
     'stat.patent': 'Patents &amp; filings',
     'stat.contest': 'Contests',
@@ -67,8 +64,9 @@ const I18N = {
     'fx.ready': 'EfficientDet-Lite0 · in-browser',
     'fx.noCamera': 'Camera unavailable',
     'fx.error': 'Could not load the model',
-    'lab.note': 'The point cloud and the tracking boxes behind this text are computed live in your browser.',
-    'lab.open': '▶ Drive the robot yourself',
+    'lab.open': 'Drive the robot',
+    'lab.pause': 'Pause simulation',
+    'lab.resume': 'Resume simulation',
     'lab.title': 'What is running',
     'lab.close': 'Close',
     'lab.lead':
@@ -127,6 +125,7 @@ const I18N = {
     'meta.title': '森 巧磨 — ロボットビジョンエンジニア',
     'meta.description': '森 巧磨（ロボットビジョンエンジニア）。自律移動ロボット・モビリティ向けの認識技術、MLOps、視覚言語モデルを研究開発しています。',
     skip: '本文へスキップ',
+    contents: 'カテゴリーから探す',
     'aria.sections': '章',
     'aria.theme': '明るい表示と暗い表示を切り替える',
     'aria.nav': 'メニューを開閉する',
@@ -143,12 +142,8 @@ const I18N = {
     'nav.contest': 'コンペ',
     'nav.achievement': '受賞',
     'hero.kicker': 'ロボットビジョンエンジニア',
-    'hero.title': '自律移動ロボット・<wbr />モビリティの<br /><span class="hl">認識技術</span>',
-    'hero.lede':
-      '物体検出・複数物体追跡・セグメンテーションなどの認識モデルと、それを継続的に改善する仕組み（MLOps）を研究開発しています。',
+    'hero.lede': '自律移動ロボットが周囲の物体を見つけ、人の動きを追い、状況を理解するための認識技術を研究開発しています。',
     'hero.cta': '研究を見る',
-    'focus.label': 'Current focus',
-    'focus.text': '認識モデルの MLOps・継続学習、視覚言語モデル',
     'stat.research': '論文・発表',
     'stat.patent': '特許・出願',
     'stat.contest': 'コンペ実績',
@@ -172,8 +167,9 @@ const I18N = {
     'fx.ready': 'EfficientDet-Lite0 · ブラウザ内で実行',
     'fx.noCamera': 'カメラを使えませんでした',
     'fx.error': 'モデルを読み込めませんでした',
-    'lab.note': '背景の点群と追跡の枠は、このブラウザの中でいま計算しているものです。',
-    'lab.open': '▶ ロボットを動かしてみる',
+    'lab.open': 'ロボットを動かす',
+    'lab.pause': 'シミュレーションを一時停止',
+    'lab.resume': 'シミュレーションを再開',
     'lab.title': 'いま動いている処理',
     'lab.close': '閉じる',
     'lab.lead': 'LiDARの点群はシミュレーションです。その点群を入力にして、下の処理を1秒に10回、このブラウザの中で実行しています。',
@@ -376,7 +372,15 @@ const fillRail = (rail, groups, extra) => {
     li.append(a);
     ul.append(li);
   });
-  rail.append(ul);
+  const toggle = el('button', 'rail-toggle', t('contents'));
+  toggle.type = 'button';
+  ul.id = rail.closest('section').id + '-categories';
+  toggle.setAttribute('aria-controls', ul.id);
+  toggle.setAttribute('aria-expanded', 'false');
+  toggle.addEventListener('click', () => {
+    toggle.setAttribute('aria-expanded', String(toggle.getAttribute('aria-expanded') !== 'true'));
+  });
+  rail.append(toggle, ul);
 };
 
 // =========================================================

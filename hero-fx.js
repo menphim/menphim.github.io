@@ -334,7 +334,8 @@ const setupLidar = async () => {
   if (getComputedStyle(canvas).position !== 'absolute') return;
 
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const small = window.innerWidth < 920;
+  let paused = reduce;
+  const small = window.innerWidth <= 920;
 
   let THREE;
   let renderer;
@@ -518,18 +519,34 @@ const setupLidar = async () => {
   const trackMat = new THREE.LineBasicMaterial({ transparent: true, opacity: 0.95 });
   const coastMat = new THREE.LineBasicMaterial({ transparent: true, opacity: 0.38 });
   const ego = new THREE.Group();
-  const egoBox = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.1, 0.5, 0.7)), trackMat);
-  egoBox.position.y = 0.25;
-  // 進行方向を示す三角
-  const egoNose = new THREE.LineLoop(
-    new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0.55, 0.5, -0.2), new THREE.Vector3(0.85, 0.5, 0), new THREE.Vector3(0.55, 0.5, 0.2)]),
-    trackMat
-  );
-  ego.add(egoBox, egoNose);
+  // ロボットを歩行者の追跡枠と区別し、進む向きと経路を同じ色で示す
+  const navMat = new THREE.LineBasicMaterial({ transparent: true, opacity: 0.9 });
+  const robotMat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+  const rimMat = new THREE.MeshBasicMaterial({ color: 0x283852 });
+  const shellMat = new THREE.MeshBasicMaterial({ color: 0xc3cedb });
+  const part = (geometry, mat, x, y, z) => {
+    const mesh = new THREE.Mesh(geometry, mat);
+    mesh.position.set(x, y, z);
+    ego.add(mesh);
+    return mesh;
+  };
+  part(new THREE.BoxGeometry(0.84, 0.35, 0.58), shellMat, 0, 0.32, 0);
+  part(new THREE.BoxGeometry(0.87, 0.12, 0.61), robotMat, 0, 0.55, 0);
+  const wheel = new THREE.CylinderGeometry(0.17, 0.17, 0.12, 12);
+  for (const x of [-0.26, 0.26]) {
+    for (const z of [-0.34, 0.34]) part(wheel, rimMat, x, 0.17, z).rotation.x = Math.PI / 2;
+  }
+  // センサーの高さは perception/src/lidar.rs に合わせる
+  part(new THREE.CylinderGeometry(0.04, 0.06, 1.2, 8), shellMat, 0, 1.2, 0);
+  part(new THREE.CylinderGeometry(0.18, 0.18, 0.28, 16), rimMat, 0, 1.9, 0);
+  part(new THREE.CylinderGeometry(0.19, 0.19, 0.12, 16), robotMat, 0, 1.9, 0);
+  const nose = new THREE.BufferGeometry().setFromPoints([
+    new THREE.Vector3(0.64, 0.04, -0.32), new THREE.Vector3(0.64, 0.04, 0.32), new THREE.Vector3(1.25, 0.04, 0),
+  ]);
+  ego.add(new THREE.Mesh(nose, robotMat), new THREE.Line(circle(0.83, 0.04, 48), navMat));
   scene.add(ego);
 
   // ----- 経路と目的地 -----
-  const navMat = new THREE.LineBasicMaterial({ transparent: true, opacity: 0.9 });
   const pathPos = new Float32Array(MAX_PATH * 3);
   const pathGeo = new THREE.BufferGeometry();
   pathGeo.setAttribute('position', new THREE.BufferAttribute(pathPos, 3));
@@ -583,7 +600,7 @@ const setupLidar = async () => {
   let blocked = [];
   const measureBlocked = () => {
     const c = canvas.getBoundingClientRect();
-    blocked = [labOn ? lab : $('.hero-copy'), $('.stats'), labOn ? null : $('.lab-entry')]
+    blocked = [labOn ? lab : $('.hero-copy'), $('.stats'), $('.hero-actions'), $('.hero-top'), $('.site-header')]
       .map((el) => el?.getBoundingClientRect())
       .filter((r) => r && r.width)
       .map((r) => ({ l: r.left - c.left - 70, r: r.right - c.left + 70, t: r.top - c.top - 6, b: r.bottom - c.top + 34 }));
@@ -599,6 +616,16 @@ const setupLidar = async () => {
     const h = canvas.clientHeight;
     const labels = labOn || !narrow.matches;
     placed.length = 0;
+    if (labels) {
+      // ラベルがロボットを覆わないよう、車体からセンサーまでの投影範囲を先に確保する
+      const distance = camera.position.distanceTo(ego.position);
+      const pad = h / distance + 4;
+      v.copy(ego.position).project(camera);
+      const x = (v.x + 1) * w / 2;
+      const bottom = (1 - v.y) * h / 2;
+      v.copy(ego.position).setY(2.05).project(camera);
+      placed.push({ l: x - pad, r: x + pad, t: (1 - v.y) * h / 2 - 4, b: bottom + pad });
+    }
     const n = Math.min(state[S.TRACKS], pool.length);
     const age = state[S.AGE]; // 最後のスキャンからの経過時間。そのぶん等速で進めて描く
     for (let i = 0; i < pool.length; i++) {
@@ -667,17 +694,17 @@ const setupLidar = async () => {
       const half = lw / 2 + 8;
       const px = clamp((v.x * 0.5 + 0.5) * w, half, Math.max(half, w - half));
       let py = (-v.y * 0.5 + 0.5) * h;
-      const over = blocked.some((b) => px > b.l && px < b.r && py > b.t && py < b.b);
-      let visible = v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05 && !over;
+      let visible = v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05;
       if (visible) {
         // 先に置いたラベルと重なるときは上へずらす。2 段ずらしても重なるなら、そのラベルは出さない
         const hits = () => placed.some((r) => px - lw / 2 < r.r && px + lw / 2 > r.l && py - 1.3 * lh < r.b && py - 0.3 * lh > r.t);
         for (let n = 0; n < 2 && hits(); n++) py -= lh + 3;
-        if (hits()) visible = false;
+        const over = blocked.some((b) => px > b.l && px < b.r && py > b.t && py < b.b);
+        if (hits() || over || py < 1.3 * lh) visible = false;
         else placed.push({ l: px - lw / 2 - 3, r: px + lw / 2 + 3, t: py - 1.3 * lh - 2, b: py - 0.3 * lh + 2 });
       }
       k.label.style.opacity = visible ? '' : '0';
-      k.label.style.transform = `translate(${px.toFixed(1)}px, ${py.toFixed(1)}px) translate(-50%, -130%)`;
+      k.label.style.transform = `translate(${Math.round(px - lw / 2)}px, ${Math.round(py - lh * 1.3)}px)`;
     }
   };
 
@@ -700,6 +727,7 @@ const setupLidar = async () => {
     trackMat.color.copy(line);
     coastMat.color.copy(line);
     navMat.color.set(cssVar('--accent-2'));
+    robotMat.color.copy(navMat.color);
     pingMat.color.set(cssVar('--accent-2'));
     costMat.uniforms.uLow.value.set(cssVar('--accent-2'));
     costMat.uniforms.uHigh.value.set(cssVar('--cost-high'));
@@ -725,30 +753,32 @@ const setupLidar = async () => {
     // 操作中に画面の向きを変えたら、距離を取り直す
     const short = h < 520;
     if (labOn && short !== wasShort) orbit.dist = labDist();
+    if (!labOn && paused) view.dist = patrolDist();
     wasShort = short;
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     let ox = 0;
-    let oy = -h * 0.12;
+    let oy = 0;
     const dock = labOn && lab ? lab.getBoundingClientRect() : null;
     if (dock && dock.width > w * 0.6) {
       const c = canvas.getBoundingClientRect();
       const top = heroTop ? heroTop.getBoundingClientRect().bottom - c.top : 0;
       oy = h / 2 - (top + dock.top - c.top) / 2;
-    } else if (w >= 920) {
-      ox = -w * 0.2;
-      oy = h * 0.03;
+    } else if (!narrow.matches) {
+      ox = -Math.min(w * 0.215, 318);
+      oy = h * 0.055;
     }
     camera.setViewOffset(w, h, ox, oy, w, h);
     camera.updateProjectionMatrix();
-    mat.uniforms.uScale.value = Math.min(h, 980) * 0.055;
+    mat.uniforms.uScale.value = Math.max(24, Math.min(h, 980) * 0.064);
     measureBlocked();
   };
 
   // ----- 視点。ふだんは自動でゆっくり動き、操作モードではドラッグで回す -----
-  const view = { az: 0.42, el: 0.47, dist: small ? 40 : 33, x: 0, z: 0 }; // いま描いている視点
+  const patrolDist = () => narrow.matches ? 19 : 32;
+  const view = { az: 0.2, el: 0.47, dist: patrolDist(), x: 0, z: 0 }; // いま描いている視点
   // 操作モードを開いたときの距離。高さのない画面（横向きのスマホ）は、近づけないと小さすぎて押せない
-  const labDist = () => (canvas.clientHeight < 520 ? 22 : small ? 36 : 30);
+  const labDist = () => (canvas.clientHeight < 520 ? 22 : narrow.matches ? 36 : 30);
   const orbit = { az: 0.42, el: 0.47, dist: labDist() }; // 操作モードで指定された視点
   const pointer = { x: 0, y: 0, tx: 0, ty: 0 };
   if (!reduce) {
@@ -764,14 +794,14 @@ const setupLidar = async () => {
     });
   }
 
-  let time = 8;
+  let time = -9;
   const render = () => {
     pointer.x += (pointer.tx - pointer.x) * 0.045;
     pointer.y += (pointer.ty - pointer.y) * 0.045;
     // 壁の裏に回り込まないよう、開けた側で左右に振る
     const want = labOn
       ? orbit
-      : { az: 0.42 + Math.sin(time * 0.05) * 0.5 + pointer.x * 0.22, el: 0.47 - pointer.y * 0.06, dist: small ? 40 : 33 };
+      : { az: 0.42 + Math.sin(time * 0.05) * 0.5 + pointer.x * 0.22, el: 0.47 - pointer.y * 0.06, dist: patrolDist() };
     const ease = labOn ? 0.2 : 0.06;
     view.az += (want.az - view.az) * ease;
     view.el += (want.el - view.el) * ease;
@@ -810,7 +840,7 @@ const setupLidar = async () => {
     const el = $(sel);
     if (el && el.textContent !== text) el.textContent = text;
   };
-  let hudAt = 0;
+  let hudAt = -Infinity;
   const onScan = () => {
     const n = state[S.POINTS];
     pointData.set(pointsSrc.subarray(0, n * POINT_STRIDE));
@@ -845,7 +875,7 @@ const setupLidar = async () => {
     if (now - hudAt < 480) return;
     hudAt = now;
     setText('.hud-pts', `${fmt(n)} pts`);
-    setText('.hud-tracks', `${fmt(state[S.TRACKS])} tracks`);
+    setText('.hud-tracks', `${fmt(state[S.TRACKS])} ${state[S.TRACKS] === 1 ? 'track' : 'tracks'}`);
     setText('.hud-ms', `Rust/Wasm ${fmtMs(state[S.MS + 5])}`);
     if (!labOn) return;
     setText('#lab-v1', trf('lab.v1', fmt(state[S.RAYS]), fmt(n)));
@@ -872,7 +902,7 @@ const setupLidar = async () => {
   ];
   const patrol = { next: 0, idle: 2.2, busy: 0 }; // 最初だけは、表示して 1 秒足らずで動き出す
   const stepPatrol = (dt) => {
-    if (labOn || reduce) return;
+    if (labOn || paused) return;
     if (state[S.HAS_GOAL] > 0) {
       // 歩行者に囲まれるなどして長く着けないときは、あきらめて次の地点へ進む
       patrol.busy += dt;
@@ -915,8 +945,8 @@ const setupLidar = async () => {
     }
     raf = requestAnimationFrame(frame);
   };
-  // 動きを減らす設定では、操作モードのときだけ動かす
-  const shouldRun = () => !dead && onScreen && (!reduce || labOn);
+  // 一時停止中でも操作モードでは動かす
+  const shouldRun = () => !dead && onScreen && (!paused || labOn);
   const sync = () => {
     cancelAnimationFrame(raf);
     raf = 0;
@@ -937,6 +967,21 @@ const setupLidar = async () => {
     hero.classList.remove('lidar-on');
     hero.classList.add('no-gl');
   };
+
+  // 自動巡回だけを一時停止。操作モードでは動かし、閉じると元の設定に戻す。
+  const toggle = $('#patrol-toggle');
+  const updateToggle = () => {
+    const key = paused ? 'lab.resume' : 'lab.pause';
+    toggle.dataset.i18nAria = key;
+    toggle.setAttribute('aria-label', tr(key));
+    toggle.querySelector('path').setAttribute('d', paused ? 'M7 5L19 12L7 19Z' : 'M8 5v14M16 5v14');
+  };
+  updateToggle();
+  toggle.addEventListener('click', () => {
+    paused = !paused;
+    updateToggle();
+    sync();
+  });
 
   // ----- 操作モードの UI -----
   // 指で操作する画面では「クリック」を「タップ」と書く
@@ -991,9 +1036,12 @@ const setupLidar = async () => {
       setMore(false);
       patrol.idle = 0;
       patrol.busy = 0;
-      if (reduce) sim.clear_goal(); // 動きを減らす設定では、閉じると止まる。経路の線を残さない
+      if (paused) {
+        sim.clear_goal();
+        pathLine.visible = goalMark.visible = false;
+      }
     }
-    hudAt = 0;
+    hudAt = -Infinity;
     resize();
     sync();
   };
@@ -1042,7 +1090,7 @@ const setupLidar = async () => {
         if (i < 3) await new Promise((done) => setTimeout(done, 0));
       }
       if (mine !== resets) return;
-      hudAt = 0;
+      hudAt = -Infinity;
       onScan();
     });
 
@@ -1153,6 +1201,8 @@ const setupLidar = async () => {
     resize();
     if (!raf) render();
   }).observe(canvas);
+  const layout = new ResizeObserver(measureBlocked);
+  for (const selector of ['.hero-copy', '.hero-top', '.hero-actions']) layout.observe($(selector));
   new IntersectionObserver(([entry]) => {
     onScreen = entry.isIntersecting;
     sync();

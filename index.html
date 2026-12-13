@@ -8,7 +8,7 @@
     <meta property="og:title" content="Takuma Mori — Robotic Vision Engineer" />
     <meta property="og:description" content="Perception, MLOps and vision-language models for autonomous mobility." />
     <meta property="og:image" content="https://menphim.github.io/img/me.jpg" />
-    <meta name="theme-color" content="#090a0c" />
+    <meta name="theme-color" content="#080c13" />
     <link rel="alternate" hreflang="en" href="https://menphim.github.io/?lang=en" />
     <link rel="alternate" hreflang="ja" href="https://menphim.github.io/?lang=ja" />
     <link rel="alternate" hreflang="x-default" href="https://menphim.github.io/" />
@@ -21,7 +21,7 @@
     />
     <!-- style.css / app.js / hero-fx.js は組で動く。どれかを変えたら ?v= の番号をそろえて上げる
          （古いファイルがブラウザに残っていても、新しい組で読み直される） -->
-    <link rel="stylesheet" href="style.css?v=7" />
+    <link rel="stylesheet" href="style.css?v=8" />
     <script>
       // テーマの初期化（ちらつき防止のため head で実行）
       try {
@@ -66,52 +66,46 @@
     <main id="main-content">
       <!-- ========== HERO ========== -->
       <section class="hero" id="top">
-        <canvas class="lidar" aria-hidden="true"></canvas>
-        <div class="lidar-labels" aria-hidden="true"></div>
-        <div class="hero-veil" aria-hidden="true"></div>
-
         <div class="shell hero-inner">
-          <div class="hero-top">
-            <p class="hero-hud" aria-hidden="true">
-              <span>Simulated LiDAR</span>
-              <span class="hud-beams"></span>
-              <span class="hud-pts"></span>
-              <span class="hud-tracks"></span>
-              <span class="hud-ms"></span>
-            </p>
-            <!-- 点群の処理が動いているときだけ表示する（hero-fx.js） -->
-            <div class="lab-entry">
-              <p class="lab-note" data-i18n="lab.note">The point cloud and the tracking boxes behind this text are computed live in your browser.</p>
-              <button class="chip-btn" id="lab-open" type="button" aria-expanded="false" aria-controls="lab" data-i18n="lab.open">▶ Drive the robot yourself</button>
-            </div>
-          </div>
-
           <div class="hero-main">
             <div class="hero-copy">
-              <p class="kicker">
-                <span data-i18n="brand">Takuma Mori</span>
-                <span data-i18n="hero.kicker">Robotic Vision Engineer</span>
-              </p>
-              <h1 class="hero-title" data-i18n="hero.title">
-                Perception for<br />
-                <span class="hl">autonomous mobility.</span>
-              </h1>
+              <p class="kicker" data-i18n="hero.kicker">Robotic Vision Engineer</p>
+              <h1 class="hero-title" lang="en">Takuma <span>Mori<span class="name-dot" aria-hidden="true">.</span></span></h1>
               <p class="hero-lede" data-i18n="hero.lede">
-                I research and develop perception models — object detection, multi-object tracking and segmentation — and the MLOps pipelines that keep improving them.
+                I build systems that help mobile robots detect objects, track people and understand their surroundings.
               </p>
-              <p class="hero-focus">
-                <span class="label" data-i18n="focus.label">Current focus</span>
-                <span data-i18n="focus.text">MLOps &amp; continual learning for perception in autonomous mobility, and vision-language models.</span>
-              </p>
-              <div class="hero-actions">
-                <a class="btn primary" href="#research">
-                  <span data-i18n="hero.cta">View research</span>
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
-                </a>
-                <a class="btn ghost" href="https://github.com/menphim" target="_blank" rel="noopener noreferrer">
-                  <svg viewBox="0 0 24 24" aria-hidden="true" class="fill"><path d="M12 .5a11.5 11.5 0 0 0-3.6 22.4c.6.1.8-.3.8-.6v-2c-3.2.7-3.9-1.5-3.9-1.5-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.7 1.3 3.4 1 .1-.8.4-1.3.7-1.6-2.6-.3-5.3-1.3-5.3-5.7 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.2 1.2a11 11 0 0 1 5.8 0C17.3 4.3 18.3 4.6 18.3 4.6c.6 1.6.2 2.8.1 3.1.8.8 1.2 1.8 1.2 3.1 0 4.4-2.7 5.4-5.3 5.7.4.4.8 1.1.8 2.2v3.2c0 .3.2.7.8.6A11.5 11.5 0 0 0 12 .5z"/></svg>
-                  GitHub
-                </a>
+            </div>
+
+            <div class="scene" aria-hidden="true">
+              <canvas class="lidar"></canvas>
+              <div class="hero-veil"></div>
+              <div class="lidar-labels"></div>
+            </div>
+
+            <div class="hero-actions">
+              <button class="btn primary" id="lab-open" type="button" aria-expanded="false" aria-controls="lab">
+                <svg viewBox="0 0 24 24" class="fill" aria-hidden="true"><path d="M6 3.8a1 1 0 0 1 1.5-.87l14 8.2a1 1 0 0 1 0 1.74l-14 8.2A1 1 0 0 1 6 20.2z"/></svg>
+                <span data-i18n="lab.open">Drive the robot</span>
+              </button>
+              <a class="btn ghost" href="#research">
+                <span data-i18n="hero.cta">View research</span>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+              </a>
+              <a class="btn github" aria-label="GitHub" href="https://github.com/menphim" target="_blank" rel="noopener noreferrer">
+                <svg viewBox="0 0 24 24" aria-hidden="true" class="fill"><path d="M12 .5a11.5 11.5 0 0 0-3.6 22.4c.6.1.8-.3.8-.6v-2c-3.2.7-3.9-1.5-3.9-1.5-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.7 1.3 3.4 1 .1-.8.4-1.3.7-1.6-2.6-.3-5.3-1.3-5.3-5.7 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.2 1.2a11 11 0 0 1 5.8 0C17.3 4.3 18.3 4.6 18.3 4.6c.6 1.6.2 2.8.1 3.1.8.8 1.2 1.8 1.2 3.1 0 4.4-2.7 5.4-5.3 5.7.4.4.8 1.1.8 2.2v3.2c0 .3.2.7.8.6A11.5 11.5 0 0 0 12 .5z"/></svg>
+              </a>
+            </div>
+
+            <div class="hero-top">
+              <button class="icon-btn" type="button" id="patrol-toggle" aria-label="Pause simulation" data-i18n-aria="lab.pause">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg>
+              </button>
+              <div class="hero-hud">
+                <span class="hud-title">LiDAR simulation <span>· Rust / Wasm</span></span>
+                <span class="hud-beams"></span>
+                <span class="hud-pts"></span>
+                <span class="hud-tracks"></span>
+                <span class="hud-ms"></span>
               </div>
             </div>
 
@@ -291,7 +285,7 @@
     </footer>
 
     <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
-    <script src="app.js?v=7"></script>
-    <script type="module" src="hero-fx.js?v=7"></script>
+    <script src="app.js?v=8"></script>
+    <script type="module" src="hero-fx.js?v=8"></script>
   </body>
 </html>

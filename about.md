@@ -1,6 +1,6 @@
 # About
 
-After researching the compression of speech recognition models in my master's program, I have been developing perception for autonomous mobile robots and mobility since 2018. This page summarizes my experience, publications and patents, competition results and awards.
+I studied speech recognition model compression during my master’s degree. Since 2018, I’ve worked on perception for mobile robots and autonomous vehicles. My current focus is on MLOps for continual learning and on scene understanding with vision-language models.
 
 * Perception
   * Object detection
