@@ -26,6 +26,35 @@ const trf = (key, ...args) => {
 const MP = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
 const MODEL =
   'https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/int8/1/efficientdet_lite0.tflite';
+const TFJS = 'https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js';
+const TFJS_WASM = 'https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-backend-wasm@4.22.0/dist/';
+const COCO_SSD = 'https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js';
+
+const scriptCache = new Map();
+const loadScript = (src) => {
+  if (scriptCache.has(src)) return scriptCache.get(src);
+  const p = new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = src;
+    s.onload = resolve;
+    s.onerror = () => {
+      scriptCache.delete(src);
+      reject(new Error(`Script load failed: ${src}`));
+    };
+    document.head.append(s);
+  });
+  scriptCache.set(src, p);
+  return p;
+};
+
+const hasWebGL = () => {
+  try {
+    const c = document.createElement('canvas');
+    return Boolean(c.getContext('webgl2') || c.getContext('webgl'));
+  } catch (e) {
+    return false;
+  }
+};
 
 const setupDetection = () => {
   const box = $('.detect');
@@ -117,18 +146,100 @@ const setupDetection = () => {
     ctx.restore();
   };
 
-  const loadDetector = async () => {
-    if (detector) return detector;
-    setStatus('fx.loading');
+  const loadMediaPipe = async () => {
     const { ObjectDetector, FilesetResolver } = await import(`${MP}/vision_bundle.mjs`);
     const vision = await FilesetResolver.forVisionTasks(`${MP}/wasm`);
-    detector = await ObjectDetector.createFromOptions(vision, {
+    const raw = await ObjectDetector.createFromOptions(vision, {
       baseOptions: { modelAssetPath: MODEL },
       scoreThreshold: 0.4,
       maxResults: 6,
       runningMode: 'IMAGE',
     });
-    setStatus('fx.ready');
+    return {
+      kind: 'mediapipe',
+      statusKey: 'fx.ready',
+      async setMode(next) {
+        if (mode !== next) {
+          await raw.setOptions({ runningMode: next });
+          mode = next;
+        }
+      },
+      async detectImage(el) {
+        await this.setMode('IMAGE');
+        return raw.detect(el).detections;
+      },
+      async detectVideo(el, stamp) {
+        await this.setMode('VIDEO');
+        return raw.detectForVideo(el, stamp).detections;
+      },
+      close() {
+        raw.close();
+      },
+    };
+  };
+
+  // WebGL が使えない環境では MediaPipe がテクスチャ転送で落ちるため、TF.js (Wasm / CPU) に切り替える
+  const loadTfjsFallback = async () => {
+    await loadScript(TFJS);
+    await loadScript(COCO_SSD);
+    let backend = 'cpu';
+    try {
+      await loadScript(`${TFJS_WASM}tf-backend-wasm.min.js`);
+      window.tf.wasm.setWasmPaths(TFJS_WASM);
+      if (await window.tf.setBackend('wasm')) backend = 'wasm';
+    } catch (e) {
+      console.warn('Detection: Wasm backend unavailable, using CPU', e);
+    }
+    if (backend !== 'wasm') await window.tf.setBackend('cpu');
+    await window.tf.ready();
+    const model = await window.cocoSsd.load({ base: 'lite_mobilenet_v2' });
+    const normalize = (preds, el) => {
+      // HTMLImageElement の場合、fromPixels は表示サイズ基準で読むため natural サイズへ戻す
+      const isImg = el instanceof HTMLImageElement && el.width && el.height;
+      const rx = isImg ? el.naturalWidth / el.width : 1;
+      const ry = isImg ? el.naturalHeight / el.height : 1;
+      return preds.map((p) => ({
+        categories: [{ categoryName: p.class, score: p.score }],
+        boundingBox: {
+          originX: p.bbox[0] * rx,
+          originY: p.bbox[1] * ry,
+          width: p.bbox[2] * rx,
+          height: p.bbox[3] * ry,
+        },
+      }));
+    };
+    return {
+      kind: 'tfjs',
+      statusKey: backend === 'wasm' ? 'fx.readyWasm' : 'fx.readyCpu',
+      async setMode(next) {
+        mode = next;
+      },
+      async detectImage(el) {
+        return normalize(await model.detect(el, 6, 0.4), el);
+      },
+      async detectVideo(el) {
+        return normalize(await model.detect(el, 6, 0.4), el);
+      },
+      close() {
+        model.dispose?.();
+      },
+    };
+  };
+
+  const loadDetector = async (forceFallback = false) => {
+    if (detector && !forceFallback) return detector;
+    setStatus('fx.loading');
+    if (!forceFallback && hasWebGL()) {
+      try {
+        detector = await loadMediaPipe();
+        setStatus(detector.statusKey);
+        return detector;
+      } catch (e) {
+        console.warn('Detection: MediaPipe failed, falling back to TF.js', e);
+      }
+    }
+    detector = await loadTfjsFallback();
+    setStatus(detector.statusKey);
     return detector;
   };
 
@@ -138,13 +249,25 @@ const setupDetection = () => {
         await img.decode();
       } catch (e) {}
     }
-    if (mode !== 'IMAGE') {
-      await detector.setOptions({ runningMode: 'IMAGE' });
-      mode = 'IMAGE';
-    }
     const t0 = performance.now();
-    const res = detector.detect(img);
-    lastDetections = res.detections;
+    let detections;
+    try {
+      detections = await detector.detectImage(img);
+    } catch (e) {
+      if (detector.kind !== 'mediapipe') throw e;
+      // 初期化は通っても初回推論で WebGL テクスチャ転送に失敗することがあるためフォールバックする
+      console.warn('Detection: MediaPipe inference failed, falling back to TF.js', e);
+      detector.close();
+      detector = null;
+      await loadDetector(true);
+      const t1 = performance.now();
+      detections = await detector.detectImage(img);
+      lastDetections = detections;
+      hudFps.textContent = `${(1000 / Math.max(1, performance.now() - t1)).toFixed(1)} FPS`;
+      draw(lastDetections, img, false);
+      return;
+    }
+    lastDetections = detections;
     // 単位をカメラ使用時と揃え、1 回の推論時間を FPS に換算して表示する
     hudFps.textContent = `${(1000 / Math.max(1, performance.now() - t0)).toFixed(1)} FPS`;
     draw(lastDetections, img, false);
@@ -232,8 +355,7 @@ const setupDetection = () => {
       video.srcObject = stream;
       await video.play();
       if (mine !== session) return;
-      await det.setOptions({ runningMode: 'VIDEO' });
-      if (detector === det) mode = 'VIDEO';
+      await det.setMode('VIDEO');
       if (mine !== session) {
         // 切り替えている間に止められた。写真での検出に戻す
         if (detector === det) runImage().catch((e) => console.error(e));
@@ -255,24 +377,31 @@ const setupDetection = () => {
 
     let last = performance.now();
     let stamp = 0;
-    const loop = () => {
+    const loop = async () => {
       if (mine !== session) return;
-      raf = requestAnimationFrame(loop);
-      if (video.readyState < 2 || !video.videoWidth) return; // 最初のフレームが届くまで待つ
-      const now = performance.now();
-      stamp = Math.max(stamp + 1, now); // 時刻は、前に渡した値より大きくなければならない
-      let res;
-      try {
-        res = det.detectForVideo(video, stamp);
-      } catch (e) {
-        console.error(e);
-        stopCamera();
-        setStatus('fx.error');
+      if (video.readyState < 2 || !video.videoWidth) {
+        raf = requestAnimationFrame(loop);
         return;
       }
-      hudFps.textContent = `${Math.round(1000 / Math.max(1, now - last))} FPS`;
-      last = now;
-      draw(res.detections, video, true);
+      const now = performance.now();
+      stamp = Math.max(stamp + 1, now); // 時刻は、前に渡した値より大きくなければならない
+      let detections;
+      try {
+        detections = await det.detectVideo(video, stamp);
+      } catch (e) {
+        console.error(e);
+        if (mine === session) {
+          stopCamera();
+          setStatus('fx.error');
+        }
+        return;
+      }
+      if (mine !== session) return;
+      const done = performance.now();
+      hudFps.textContent = `${Math.round(1000 / Math.max(1, done - last))} FPS`;
+      last = done;
+      draw(detections, video, true);
+      raf = requestAnimationFrame(loop);
     };
     loop();
   };

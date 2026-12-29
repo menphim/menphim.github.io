@@ -2,7 +2,7 @@
 
 ## レーティング
 * [Kaggle](https://www.kaggle.com/menphim)：Competitions Expert（最高総合順位 828位、銀2・銅4）
-* SIGNATE：Expert（最高総合順位 303位、銀1・銅2）
+* [SIGNATE](https://user.competition.signate.jp/ja/user/?user=390af5973ace438aa2b5109ad22e530b)：Expert（最高総合順位 303位、銀1・銅2）
 * [AtCoder アルゴリズム](https://atcoder.jp/users/menphim)：水色（最高レーティング 1339、最高パフォーマンス 1878）
 * [AtCoder ヒューリスティック](https://atcoder.jp/users/menphim?contestType=heuristic)：緑（最高レーティング 996（暫定）、最高パフォーマンス 1833（With AI 部門））
 
