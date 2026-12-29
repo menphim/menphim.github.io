@@ -54,12 +54,12 @@ const I18N = {
     'footer.top': 'Back to top ↑',
     now: 'NOW',
     'fx.run': '▶ Try object detection on this photo',
-    'fx.hint': 'Loads an object detection model (about 7 MB) and detects what is in this photo, right in your browser.',
+    'fx.hint': 'Loads an object detection model (about 7 MB) and detects objects in this photo right in your browser.',
     'fx.camera': 'Try with camera',
     'fx.stop': 'Stop camera',
-    'fx.end': 'End detection',
+    'fx.end': 'Clear detection',
     'fx.privacy':
-      'The camera starts only when you press the button. Video is processed only in this browser and is never sent or stored.',
+      'The camera starts only when you press the button. Video is processed locally in your browser and is never sent or stored.',
     'fx.loading': 'Loading model…',
     'fx.ready': 'EfficientDet-Lite0 · in-browser',
     'fx.noCamera': 'Camera unavailable',
@@ -74,7 +74,7 @@ const I18N = {
     'lab.error': 'The robot simulation could not start or continue.',
     'lab.pause': 'Pause simulation',
     'lab.resume': 'Resume simulation',
-    'lab.title': 'What is running',
+    'lab.title': 'Running pipeline',
     'lab.close': 'Close',
     'lab.lead':
       'The LiDAR point cloud is simulated. The steps below take that point cloud as input and run ten times a second, inside this browser.',
@@ -94,8 +94,8 @@ const I18N = {
     'lab.v2': (n) => `${n} pts on the ground`,
     'lab.v3': (n) => `${n} clusters`,
     'lab.v4': (n) => `${n} moving objects`,
-    'lab.v5': (state, left) => ['idle', `driving · ${left} m left`, 'waiting for a pedestrian', 'no route found'][state] ?? '',
-    'lab.view': 'Colour points by',
+    'lab.v5': (state, left) => ['idle', `driving · ${left} m left`, 'yielding to pedestrian', 'no route found'][state] ?? '',
+    'lab.view': 'Color points by',
     'lab.view.height': 'Height',
     'lab.view.seg': 'Ground / objects',
     'lab.view.cluster': 'Cluster',
@@ -104,10 +104,10 @@ const I18N = {
     'lab.tool.goal': 'Move the robot',
     'lab.tool.walker': 'Add a pedestrian',
     'lab.tool.box': 'Place an obstacle',
-    'lab.hint': 'Click the ground to try it. Drag to rotate the view.',
+    'lab.hint': 'Click the ground to interact. Drag to rotate the view.',
     // 指で操作する画面では「クリック」を「タップ」と書く
     'lab.tap.tool': 'Tapping the ground will',
-    'lab.tap.hint': 'Tap the ground to try it. Drag to rotate the view.',
+    'lab.tap.hint': 'Tap the ground to interact. Drag to rotate the view.',
     'lab.more': 'Details',
     'lab.no.goal': 'The robot cannot go there.',
     'lab.no.place': 'Nothing can be placed there.',
@@ -115,10 +115,9 @@ const I18N = {
     'lab.max.box': 'Maximum of 12 added obstacles reached. Press Reset to clear.',
     'lab.reset': 'Reset',
     'lab.source': 'Source code (Rust)',
-    'lab.about': 'A small implementation written for this page.',
+    'lab.about': 'A compact demo built for this page.',
     team: 'Team',
     top: (p) => `Top ${p}%`,
-    'bar.note': 'Bars are on a log scale. The two ticks mark the top 10% and the top 1%.',
     'of.teams': (n) => `of ${n} teams`,
     'of.participants': (n) => `of ${n} participants`,
     'medal.gold': 'Gold',
@@ -174,7 +173,7 @@ const I18N = {
     'fx.privacy': 'カメラはボタンを押したときだけ起動します。映像はこの端末のブラウザ内だけで処理され、送信も保存もされません。',
     'fx.loading': 'モデルを読み込み中…',
     'fx.ready': 'EfficientDet-Lite0 · ブラウザ内で実行',
-    'fx.noCamera': 'カメラを使えませんでした',
+    'fx.noCamera': 'カメラを起動できませんでした',
     'fx.error': 'モデルを読み込めませんでした',
     'lab.open': 'ロボットを動かす',
     'lab.loading': 'デモを準備中…',
@@ -186,7 +185,7 @@ const I18N = {
     'lab.error': 'ロボットのデモを実行できませんでした。',
     'lab.pause': 'シミュレーションを一時停止',
     'lab.resume': 'シミュレーションを再開',
-    'lab.title': 'いま動いている処理',
+    'lab.title': '実行中の処理',
     'lab.close': '閉じる',
     'lab.lead': 'LiDARの点群はシミュレーションです。その点群を入力にして、下の処理を1秒に10回、このブラウザの中で実行しています。',
     'lab.s1': 'LiDARの計測',
@@ -200,11 +199,11 @@ const I18N = {
     'lab.m4': 'カルマンフィルタ + ハンガリアン法',
     'lab.m5': 'コストマップ + A* + Pure Pursuit',
     'lab.total': '合計（1スキャンあたり）',
-    'lab.v1': (rays, points) => `${rays} 本 → ${points} 点`,
-    'lab.v2': (n) => `地面 ${n} 点`,
-    'lab.v3': (n) => `${n} 個`,
-    'lab.v4': (n) => `動く物体 ${n} 個`,
-    'lab.v5': (state, left) => ['待機中', `移動中・残り ${left} m`, '歩行者が通るのを待っています', '経路が見つかりません'][state] ?? '',
+    'lab.v1': (rays, points) => `${rays}本 → ${points}点`,
+    'lab.v2': (n) => `地面 ${n}点`,
+    'lab.v3': (n) => `${n}個`,
+    'lab.v4': (n) => `動く物体 ${n}個`,
+    'lab.v5': (state, left) => ['待機中', `移動中・残り ${left} m`, '歩行者の通過待ち', '経路が見つかりません'][state] ?? '',
     'lab.view': '点の色分け',
     'lab.view.height': '高さ',
     'lab.view.seg': '地面と物体',
@@ -214,20 +213,19 @@ const I18N = {
     'lab.tool.goal': 'ロボットを動かす',
     'lab.tool.walker': '歩行者を追加',
     'lab.tool.box': '障害物を置く',
-    'lab.hint': '地面をクリックすると実行します。ドラッグすると視点が回ります。',
+    'lab.hint': '地面をクリックして操作できます。ドラッグで視点を回転。',
     'lab.tap.tool': '地面をタップしたときの動作',
-    'lab.tap.hint': '地面をタップすると実行します。ドラッグで視点が回ります。',
+    'lab.tap.hint': '地面をタップして操作できます。ドラッグで視点を回転。',
     'lab.more': '詳細',
     'lab.no.goal': 'そこへは移動できません。',
     'lab.no.place': 'そこには置けません。',
-    'lab.max.walker': '歩行者は最大 12 人までです。「最初の状態に戻す」でリセットできます。',
-    'lab.max.box': '追加できる障害物は最大 12 個までです。「最初の状態に戻す」でリセットできます。',
-    'lab.reset': '最初の状態に戻す',
+    'lab.max.walker': '歩行者は最大12人までです。「リセット」で初期状態に戻せます。',
+    'lab.max.box': '追加できる障害物は最大12個までです。「リセット」で初期状態に戻せます。',
+    'lab.reset': 'リセット',
     'lab.source': 'ソースコード（Rust）',
-    'lab.about': 'このページのために書いた、説明用の簡単な実装です。',
+    'lab.about': 'このページのために実装した簡易デモです。',
     team: 'チーム',
-    top: (p) => `上位 ${p}%`,
-    'bar.note': 'バーは対数目盛りです。2 本の線は上位 10% と上位 1% の位置です。',
+    top: (p) => `上位${p}%`,
     'of.teams': (n) => `${n}チーム中`,
     'of.participants': (n) => `${n}名中`,
     'medal.gold': '金',
@@ -610,8 +608,6 @@ const renderers = {
       });
     }
     fillRail(ctx.rail, nav, medals);
-    // バーの目盛りの読み方を、バーのある最初の表のすぐ下に注記する
-    out.find((node) => node.querySelector?.('.lb-bar'))?.append(el('p', 'bar-note', t('bar.note')));
     return out;
   },
 
@@ -776,15 +772,8 @@ const buildBoard = (items) => {
     const pct = el('div', 'lb-pct');
     if (r.field) {
       const p = (r.rank / r.field) * 100;
-      pct.append(el('span', 'lb-pct-num', t('top')(p < 10 ? p.toFixed(1) : String(Math.round(p)))));
-      // 上位 1% と上位 10% の差が長さに出るよう、対数の目盛りにする。
-      // 左端が上位 100%、右端が上位 0.1%。目盛りの線は上位 10% と 1% の位置
-      const bar = el('span', 'lb-bar');
-      const fill = el('i');
-      const pos = (2 - Math.log10(Math.min(100, Math.max(0.1, p)))) / 3;
-      fill.style.width = `${(Math.max(0.02, pos) * 100).toFixed(1)}%`;
-      bar.append(fill, el('b', 't10'), el('b', 't1'));
-      pct.append(bar, el('span', 'lb-field', t(`of.${r.unit}`)(fmtNum(r.field))));
+      const num = el('span', `lb-pct-num${p <= 5 ? ' strong' : ''}`, t('top')(p < 10 ? p.toFixed(1) : String(Math.round(p))));
+      pct.append(num, el('span', 'lb-field', t(`of.${r.unit}`)(fmtNum(r.field))));
     } else if (r.cat) {
       pct.append(el('span', 'lb-cat', escapeHtml(r.cat)));
     }
@@ -794,8 +783,9 @@ const buildBoard = (items) => {
   return ul;
 };
 
-// レーティング: "色（補足）" の形なら色名と補足に分け、色名には見本を添える
+// レーティング: ティア名や色名に見本ドットを添える
 const RATING_COLORS = {
+  'competitions expert': '#96508e',
   gray: '#808080', brown: '#804000', green: '#008000', cyan: '#00c0c0', blue: '#0000ff', yellow: '#c0c000', orange: '#ff8000', red: '#ff0000',
   灰色: '#808080', 茶色: '#804000', 緑: '#008000', 水色: '#00c0c0', 青: '#0000ff', 黄色: '#c0c000', 橙: '#ff8000', 赤: '#ff0000',
 };

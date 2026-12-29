@@ -1,12 +1,12 @@
 # Experience
 
 ## Work
-* Apr. 2018 - Now: R&D Engineer at Honda R&D Co., Ltd.
+* Apr. 2018 - Present: R&D Engineer at Honda R&D Co., Ltd.
   * Role
-    * Mar. 2019 - Now: Robot Vision & Algorithm Engineer
+    * Mar. 2019 - Present: Robot Vision & Algorithm Engineer
     * Sep. 2018 - Mar. 2019: Data Science & Mathematical Optimization Engineer
   * Title
-    * Oct. 2026 - Now: Assistant Chief Engineer
+    * Oct. 2026 - Present: Assistant Chief Engineer
     * Oct. 2021 - Sep. 2026: Staff Engineer
     * Apr. 2018 - Sep. 2021: Engineer
 
