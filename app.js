@@ -309,8 +309,10 @@ const groupTitle = (title, count) => {
   return h;
 };
 
-// 「前半 / 後半」に分ける: "Role at Org" → [Role, Org] / "A, B" → [A, B]
+// 「前半 / 後半」に分ける: "Org — Role" / "Role at Org" / "A, B" → [A, B]
 const splitTitle = (text) => {
+  const dash = text.match(/^(.+?)\s+[—–]\s+(.+)$/);
+  if (dash) return [dash[1], dash[2]];
   const at = text.match(/^(.+?)\s+at\s+(.+)$/);
   if (at) return [at[1], at[2]];
   const comma = text.match(/^(.+?)(?:,\s*|、\s*)(.+)$/);
