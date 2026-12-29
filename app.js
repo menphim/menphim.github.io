@@ -111,6 +111,8 @@ const I18N = {
     'lab.more': 'Details',
     'lab.no.goal': 'The robot cannot go there.',
     'lab.no.place': 'Nothing can be placed there.',
+    'lab.max.walker': 'Maximum of 12 pedestrians reached. Press Reset to clear.',
+    'lab.max.box': 'Maximum of 12 added obstacles reached. Press Reset to clear.',
     'lab.reset': 'Reset',
     'lab.source': 'Source code (Rust)',
     'lab.about': 'A small implementation written for this page.',
@@ -218,6 +220,8 @@ const I18N = {
     'lab.more': '詳細',
     'lab.no.goal': 'そこへは移動できません。',
     'lab.no.place': 'そこには置けません。',
+    'lab.max.walker': '歩行者は最大 12 人までです。「最初の状態に戻す」でリセットできます。',
+    'lab.max.box': '追加できる障害物は最大 12 個までです。「最初の状態に戻す」でリセットできます。',
     'lab.reset': '最初の状態に戻す',
     'lab.source': 'ソースコード（Rust）',
     'lab.about': 'このページのために書いた、説明用の簡単な実装です。',
@@ -299,13 +303,13 @@ const topItems = (nodes) =>
 const groupTitle = (title, count) => {
   const h = el('h3', 'group-title');
   h.textContent = title;
-  if (count !== undefined) h.append(el('span', 'count', String(count)));
+  if (count !== undefined) h.append(el('span', 'count', String(count).padStart(2, '0')));
   return h;
 };
 
-// 「前半 / 後半」に分ける: "Role at Org" → [Role, at Org] / "A, B" → [A, B]
+// 「前半 / 後半」に分ける: "Role at Org" → [Role, Org] / "A, B" → [A, B]
 const splitTitle = (text) => {
-  const at = text.match(/^(.+?)\s+(at\s+.+)$/);
+  const at = text.match(/^(.+?)\s+at\s+(.+)$/);
   if (at) return [at[1], at[2]];
   const comma = text.match(/^(.+?)(?:,\s*|、\s*)(.+)$/);
   if (comma) return [comma[1], comma[2]];
@@ -763,7 +767,7 @@ const buildBoard = (items) => {
     }
 
     const main = el('div', 'lb-main');
-    const title = el('span', 'lb-title', r.title + medalTag(r.medal));
+    const title = el('span', 'lb-title', r.title + (r.medal ? ' ' + medalTag(r.medal) : ''));
     (r.links || []).forEach((a) => title.append(' ', a));
     main.append(title);
     if (r.meta) main.append(el('span', 'lb-meta', r.meta));
@@ -828,13 +832,84 @@ const buildRatings = (items) => {
 // Loading
 // =========================================================
 const counts = {};
+const mdCache = new Map();
+
+// CDN から marked.min.js を読み込めなかったときの簡易 Markdown パーサ
+// （このサイトの *.md が使う見出し・段落・入れ子リスト・リンク・太字・コード・インライン HTML に対応）
+const parseMarkdownFallback = (md) => {
+  const inline = (s) =>
+    s
+      .replace(/`([^`]+)`/g, '<code>$1</code>')
+      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, '<a href="$2">$1</a>');
+  const lines = md.replace(/\r\n?/g, '\n').split('\n');
+  const out = [];
+  const stack = []; // 開いている ul のインデント幅
+  let para = [];
+  const flushPara = () => {
+    if (para.length) {
+      out.push(`<p>${inline(para.join(' '))}</p>`);
+      para = [];
+    }
+  };
+  const closeListsTo = (depth) => {
+    while (stack.length > depth) {
+      out.push('</li></ul>');
+      stack.pop();
+    }
+  };
+  for (const raw of lines) {
+    if (!raw.trim()) {
+      flushPara();
+      closeListsTo(0);
+      continue;
+    }
+    const h = raw.match(/^(#{1,3})\s+(.+)$/);
+    if (h) {
+      flushPara();
+      closeListsTo(0);
+      const lvl = h[1].length;
+      out.push(`<h${lvl}>${inline(h[2].trim())}</h${lvl}>`);
+      continue;
+    }
+    const li = raw.match(/^(\s*)[*-]\s+(.+)$/);
+    if (li) {
+      flushPara();
+      const indent = li[1].length;
+      if (!stack.length || indent > stack[stack.length - 1]) {
+        stack.push(indent);
+        out.push(`<ul><li>${inline(li[2].trim())}`);
+      } else {
+        while (stack.length > 1 && indent < stack[stack.length - 1]) {
+          out.push('</li></ul>');
+          stack.pop();
+        }
+        out.push(`</li><li>${inline(li[2].trim())}`);
+      }
+      continue;
+    }
+    closeListsTo(0);
+    para.push(raw.trim());
+  }
+  flushPara();
+  closeListsTo(0);
+  return out.join('\n');
+};
+
+const parseMarkdown = (text) => (window.marked?.parse ? window.marked.parse(text) : parseMarkdownFallback(text));
 
 // 言語別のファイル（about.ja.md）を優先し、無ければ英語版（about.md）にフォールバック
 const fetchMarkdown = async (file) => {
+  const key = `${lang}:${file}`;
+  if (mdCache.has(key)) return mdCache.get(key);
   const candidates = lang === 'en' ? [file] : [file.replace(/\.md$/, `.${lang}.md`), file];
   for (const f of candidates) {
     const res = await fetch(new URL(f, baseUrl), { cache: 'no-cache' });
-    if (res.ok) return res.text();
+    if (res.ok) {
+      const text = await res.text();
+      mdCache.set(key, text);
+      return text;
+    }
   }
   throw new Error(`${file}: not found`);
 };
@@ -852,13 +927,16 @@ const loadSection = async (container, gen) => {
     return;
   }
 
-  container.innerHTML = `<p class="md-status">${t('loading')}</p>`;
+  // 初回だけ読み込み中を表示。言語切替時は既存の DOM を保ち、スクロール位置が崩れないようにする
+  if (!container.childElementCount) {
+    container.innerHTML = `<p class="md-status">${t('loading')}</p>`;
+  }
   try {
     const text = await fetchMarkdown(file);
     if (gen !== loadGen) return;
 
     const root = document.createElement('div');
-    root.innerHTML = window.marked.parse(text);
+    root.innerHTML = parseMarkdown(text);
     const items = topItems(Array.from(root.children));
     // コンテストは順位の付いた結果だけを数える（Ratings などは除外）
     counts[container.closest('section')?.id ?? kind] =
@@ -882,6 +960,8 @@ const loadSection = async (container, gen) => {
 // 数値のカウントアップ
 const counting = new WeakMap();
 const animateCount = (node, target) => {
+  if (node.dataset.counted === String(target)) return;
+  node.dataset.counted = String(target);
   cancelAnimationFrame(counting.get(node));
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (reduce || !target) {
@@ -903,9 +983,10 @@ const fillStats = () => {
     const n = counts[dd.dataset.count];
     if (n !== undefined) animateCount(dd, n);
   });
+  const now = new Date();
   $$('[data-years-since]').forEach((dd) => {
-    const since = new Date(`${dd.dataset.yearsSince}-04-01`);
-    const years = Math.floor((Date.now() - since.getTime()) / (365.25 * 24 * 3600 * 1000));
+    const startYear = Number(dd.dataset.yearsSince);
+    const years = Math.max(0, now.getFullYear() - startYear - (now.getMonth() < 3 ? 1 : 0));
     animateCount(dd, years);
   });
 };
@@ -913,24 +994,27 @@ const fillStats = () => {
 // =========================================================
 // Interactions
 // =========================================================
+let revealObserver = null;
 const setupReveal = () => {
   const targets = $$('.reveal:not(.in)');
   if (!('IntersectionObserver' in window)) {
     targets.forEach((t) => t.classList.add('in'));
     return;
   }
-  const io = new IntersectionObserver(
-    (entries) => {
-      entries.forEach((e) => {
-        if (e.isIntersecting) {
-          e.target.classList.add('in');
-          io.unobserve(e.target);
-        }
-      });
-    },
-    { rootMargin: '0px' } // 画面に入ったらすぐに出す（下端に、まだ出ていない行が薄く残らないように）
-  );
-  targets.forEach((t) => io.observe(t));
+  if (!revealObserver) {
+    revealObserver = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((e) => {
+          if (e.isIntersecting) {
+            e.target.classList.add('in');
+            revealObserver.unobserve(e.target);
+          }
+        });
+      },
+      { rootMargin: '0px' } // 画面に入ったらすぐに出す（下端に、まだ出ていない行が薄く残らないように）
+    );
+  }
+  targets.forEach((t) => revealObserver.observe(t));
 };
 
 const setupNav = () => {
@@ -958,7 +1042,7 @@ const setupNav = () => {
     sections.forEach((s) => {
       if (s.offsetTop <= y) active = s.id;
     });
-    if (window.innerHeight + window.scrollY >= document.body.scrollHeight - 4) {
+    if (window.innerHeight + window.scrollY >= document.body.scrollHeight - 48) {
       active = sections[sections.length - 1]?.id ?? active;
     }
     links.forEach((a) => a.classList.toggle('active', a.getAttribute('href') === `#${active}`));
@@ -967,16 +1051,23 @@ const setupNav = () => {
   window.addEventListener('resize', update);
   update();
 
-  const close = () => {
+  const close = (restoreFocus = false) => {
+    if (!menu.classList.contains('open')) return false;
     menu.classList.remove('open');
     toggle.setAttribute('aria-expanded', 'false');
+    if (restoreFocus) toggle.focus({ preventScroll: true });
+    return true;
   };
-  toggle.addEventListener('click', () => {
+  toggle.addEventListener('click', (e) => {
     const open = menu.classList.toggle('open');
     toggle.setAttribute('aria-expanded', String(open));
+    // キーボードで開いたときは先頭リンクへフォーカスを移す
+    if (open && e.detail === 0) links[0]?.focus({ preventScroll: true });
   });
-  links.forEach((a) => a.addEventListener('click', close));
-  document.addEventListener('keydown', (e) => e.key === 'Escape' && close());
+  links.forEach((a) => a.addEventListener('click', () => close()));
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && close(true)) e.stopImmediatePropagation();
+  });
   document.addEventListener('click', (e) => {
     if (!menu.contains(e.target) && !toggle.contains(e.target)) close();
   });
@@ -988,11 +1079,18 @@ const setupTheme = () => {
   const btn = $('.theme-toggle');
   const root = document.documentElement;
   const media = window.matchMedia('(prefers-color-scheme: light)');
+  const themeMeta = $('meta[name="theme-color"]');
   const current = () => root.dataset.theme || (media.matches ? 'light' : 'dark');
+  const syncThemeColor = () => {
+    themeMeta?.setAttribute('content', current() === 'light' ? '#f6f6f3' : '#080c13');
+  };
+  syncThemeColor();
+  media.addEventListener('change', syncThemeColor);
   btn.addEventListener('click', () => {
     const next = current() === 'dark' ? 'light' : 'dark';
     const apply = () => {
       root.dataset.theme = next;
+      syncThemeColor();
       try {
         localStorage.setItem('theme', next);
       } catch (e) {}
@@ -1027,11 +1125,34 @@ const applyStaticText = () => {
   $$('[data-i18n-aria]').forEach((node) => node.setAttribute('aria-label', t(node.dataset.i18nAria)));
 };
 
-const loadAll = async () => {
+const loadAll = async (preserveScroll = false) => {
   const gen = ++loadGen;
+  // 言語切替時、閲覧中の見出し・セクションの画面内位置を覚えておく
+  let anchor = null;
+  if (preserveScroll && window.scrollY > 40) {
+    const targets = $$('section[id], .group[id]');
+    let best = null;
+    let bestDist = Infinity;
+    for (const node of targets) {
+      const top = node.getBoundingClientRect().top;
+      const dist = Math.abs(top - 92);
+      if (top <= window.innerHeight * 0.6 && dist < bestDist) {
+        best = node;
+        bestDist = dist;
+      }
+    }
+    if (best) anchor = { id: best.id, top: best.getBoundingClientRect().top };
+  }
   Object.keys(counts).forEach((k) => delete counts[k]);
   await Promise.all($$('.md[data-md]').map((container) => loadSection(container, gen)));
   if (gen !== loadGen) return;
+  if (anchor) {
+    const nextEl = document.getElementById(anchor.id);
+    if (nextEl) {
+      const delta = nextEl.getBoundingClientRect().top - anchor.top;
+      if (Math.abs(delta) > 1) window.scrollBy({ top: delta, behavior: 'instant' });
+    }
+  }
   fillStats();
   setupReveal();
   updateNav();
@@ -1047,7 +1168,7 @@ const setLang = async (next) => {
   url.searchParams.set('lang', lang);
   history.replaceState(null, '', url);
   applyStaticText();
-  await loadAll();
+  await loadAll(true);
 };
 
 // =========================================================

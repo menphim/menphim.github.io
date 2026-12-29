@@ -45,6 +45,7 @@ const setupDetection = () => {
   let mode = 'IMAGE';
   let stream = null;
   let raf = 0;
+  let lastDetections = null;
 
   const setStatus = (key) => {
     const s = $('#fx-status');
@@ -76,9 +77,11 @@ const setupDetection = () => {
     const ox = left - (srcW * scale - r.width) / 2;
     const oy = top - (srcH * scale - r.height) / 2;
     const cropped = Math.abs(srcW * scale - r.width) > 1 || Math.abs(srcH * scale - r.height) > 1;
+    const light = getComputedStyle(document.documentElement).colorScheme.includes('light');
     const colPerson = cssVar('--accent');
     const colOther = cssVar('--accent-2');
-    const ink = cssVar('--accent-ink');
+    const inkPerson = cssVar('--accent-ink');
+    const inkOther = light ? '#f6f6f3' : inkPerson;
 
     ctx.save();
     if (cropped) {
@@ -94,7 +97,8 @@ const setupDetection = () => {
       const h = b.height * sy;
       const x = mirror ? ox + srcW * sx - b.originX * sx - w : ox + b.originX * sx;
       const y = oy + b.originY * sy;
-      const col = c.categoryName === 'person' ? colPerson : colOther;
+      const isPerson = c.categoryName === 'person';
+      const col = isPerson ? colPerson : colOther;
 
       ctx.strokeStyle = col;
       ctx.lineWidth = 1.5;
@@ -107,7 +111,7 @@ const setupDetection = () => {
       const lx = cropped ? Math.max(left, x - 0.75) : x - 0.75;
       ctx.fillStyle = col;
       ctx.fillRect(lx, ly, tw, 19);
-      ctx.fillStyle = ink;
+      ctx.fillStyle = isPerson ? inkPerson : inkOther;
       ctx.fillText(label, lx + 5.75, ly + 13);
     }
     ctx.restore();
@@ -129,15 +133,21 @@ const setupDetection = () => {
   };
 
   const runImage = async () => {
+    if (!img.complete || !img.naturalWidth) {
+      try {
+        await img.decode();
+      } catch (e) {}
+    }
     if (mode !== 'IMAGE') {
       await detector.setOptions({ runningMode: 'IMAGE' });
       mode = 'IMAGE';
     }
     const t0 = performance.now();
     const res = detector.detect(img);
+    lastDetections = res.detections;
     // 単位をカメラ使用時と揃え、1 回の推論時間を FPS に換算して表示する
     hudFps.textContent = `${(1000 / Math.max(1, performance.now() - t0)).toFixed(1)} FPS`;
-    draw(res.detections, img, false);
+    draw(lastDetections, img, false);
   };
 
   // 押したボタンを隠すとフォーカスの行き先がなくなるので、代わりに出すボタンへ移す
@@ -174,6 +184,7 @@ const setupDetection = () => {
   // 検出を終了: カメラを止め、枠を消し、モデルを解放して最初の状態に戻す
   const endDetection = () => {
     releaseCamera();
+    lastDetections = null;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     detector?.close();
     detector = null;
@@ -293,7 +304,10 @@ const setupDetection = () => {
 
   // 別のタブに移ったらカメラを止める
   document.addEventListener('visibilitychange', () => document.hidden && stream && stopCamera());
-  window.addEventListener('resize', () => detector && !stream && runImage());
+  const redrawPhoto = () => lastDetections && !stream && draw(lastDetections, img, false);
+  window.addEventListener('resize', redrawPhoto);
+  new MutationObserver(redrawPhoto).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', redrawPhoto);
 };
 
 // ---------------------------------------------------------
@@ -311,7 +325,7 @@ const MAX_TRACKS = 32;
 const TRAIL = 40;
 const MAX_PATH = 256;
 const STATE_LEN = 32;
-const S = { X: 0, Z: 1, YAW: 2, NAV: 4, GX: 5, GZ: 6, HAS_GOAL: 7, RAYS: 8, POINTS: 9, GROUND: 10, CLUSTERS: 11, TRACKS: 13, REMAIN: 14, MS: 16, AGE: 24, PATH_N: 25 };
+const S = { X: 0, Z: 1, YAW: 2, NAV: 4, GX: 5, GZ: 6, HAS_GOAL: 7, RAYS: 8, POINTS: 9, GROUND: 10, CLUSTERS: 11, TRACKS: 13, REMAIN: 14, MS: 16, WALKERS: 23, AGE: 24, PATH_N: 25 };
 
 const loadPerception = async () => {
   const imports = { env: { now: () => performance.now() } };
@@ -655,23 +669,26 @@ const createWebGL = (THREE, canvas, small, maxPoints, GRID) => {
   // テーマ（ダーク / ライト）に合わせて色と重ね方を切り替える
   const applyTheme = () => {
     const light = getComputedStyle(document.documentElement).colorScheme.includes('light');
+    const moveCol = light ? cssVar('--cost-high') : cssVar('--accent-text');
     const u = mat.uniforms;
     u.uC0.value.set(cssVar('--pc-ground'));
     u.uC1.value.set(cssVar('--pc-low'));
     u.uC2.value.set(cssVar('--pc-mid'));
     u.uC3.value.set(cssVar('--pc-high'));
-    u.uMove.value.set(cssVar('--accent-text'));
+    u.uMove.value.set(moveCol);
     u.uStatic.value.set(cssVar('--accent-2'));
     u.uBase.value = light ? 1.25 : 1;
     u.uLight.value = light ? 1 : 0;
     mat.blending = light ? THREE.NormalBlending : THREE.AdditiveBlending;
     mat.needsUpdate = true;
     guideMat.color.set(cssVar('--pc-ground'));
-    const line = new THREE.Color(cssVar('--accent-text'));
+    const line = new THREE.Color(moveCol);
     trackMat.color.copy(line);
     coastMat.color.copy(line);
     navMat.color.set(cssVar('--accent-2'));
     robotMat.color.copy(navMat.color);
+    shellMat.color.set(light ? 0x334155 : 0xc3cedb);
+    rimMat.color.set(light ? 0x1e293b : 0x283852);
     pingMat.color.set(cssVar('--accent-2'));
     costMat.uniforms.uLow.value.set(cssVar('--accent-2'));
     costMat.uniforms.uHigh.value.set(cssVar('--cost-high'));
@@ -682,6 +699,11 @@ const createWebGL = (THREE, canvas, small, maxPoints, GRID) => {
       k.trail.geometry.attributes.color.needsUpdate = true;
     }
   };
+
+  canvas.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    for (const k of pool) k.label.style.opacity = '0';
+  });
 
   const resize = (w, h, ox, oy) => {
     renderer.setSize(w, h, false);
@@ -779,21 +801,17 @@ const createCanvas = (canvas, grid) => {
   const cells = map.getContext('2d');
   const dpr = Math.min(devicePixelRatio || 1, 1.5);
   const colors = {};
-  const clusters = Array.from({ length: 24 }, (_, i) => `hsl(${i * 137.5} 72% 54%)`);
+  const clustersDark = Array.from({ length: 24 }, (_, i) => `hsl(${i * 137.5} 72% 58%)`);
+  const clustersLight = Array.from({ length: 24 }, (_, i) => `hsl(${i * 137.5} 70% 38%)`);
+  let light = false;
   let width, height, cx, cy, inverse;
   let mode = 0;
   let cost = false;
   let goal = false;
   let ping;
+  let lastCostSrc = null;
 
-  const applyTheme = () => {
-    for (const key of ['bg', 'text', 'pc-ground', 'pc-low', 'pc-mid', 'pc-high', 'accent-text', 'accent-2', 'cost-high']) {
-      colors[key] = cssVar('--' + key);
-    }
-  };
-  const scan = ({ state, costSrc }) => {
-    goal = !!state[S.HAS_GOAL];
-    if (!cost) return;
+  const paintCost = (costSrc) => {
     cells.clearRect(0, 0, grid, grid);
     for (let i = 0; i < costSrc.length; i++) {
       const c = costSrc[i];
@@ -802,6 +820,20 @@ const createCanvas = (canvas, grid) => {
       cells.globalAlpha = 0.1 + c / 600;
       cells.fillRect(i % grid, Math.floor(i / grid), 1, 1);
     }
+  };
+  const applyTheme = () => {
+    light = getComputedStyle(document.documentElement).colorScheme.includes('light');
+    for (const key of ['bg', 'text', 'muted', 'line', 'pc-ground', 'pc-low', 'pc-mid', 'pc-high', 'accent-text', 'accent-2', 'cost-high']) {
+      colors[key] = cssVar('--' + key);
+    }
+    colors.veil = cssVar('--veil');
+    if (cost && lastCostSrc) paintCost(lastCostSrc);
+  };
+  const scan = ({ state, costSrc }) => {
+    goal = !!state[S.HAS_GOAL];
+    lastCostSrc = costSrc;
+    if (!cost) return;
+    paintCost(costSrc);
   };
   const draw = (view, { state, pointsSrc, tracks, trails, pathSrc }, labOn, blocked) => {
     const scale = height / view.dist;
@@ -813,7 +845,9 @@ const createCanvas = (canvas, grid) => {
     const ground = new DOMMatrix([a, b, c, d, tx, ty]);
     inverse = ground.inverse();
     const ex = state[S.X], ez = state[S.Z];
-    const nav = colors['accent-2'], track = colors['accent-text'];
+    const nav = colors['accent-2'];
+    const track = light ? colors['cost-high'] : colors['accent-text'];
+    const clusters = light ? clustersLight : clustersDark;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
     ctx.save();
@@ -840,6 +874,7 @@ const createCanvas = (canvas, grid) => {
     // 低負荷にするため、表示する点だけを間引く。認識・経路計画は全点を使う。
     const n = state[S.POINTS];
     const step = POINT_STRIDE * Math.max(1, Math.ceil(n / 14000));
+    const groundAlpha = mode === 2 ? 0.18 : 0.48;
     for (let i = 0; i < n * POINT_STRIDE; i += step) {
       const x = pointsSrc[i], y = pointsSrc[i + 1], z = pointsSrc[i + 2];
       const px = a * x + c * z + tx, py = b * x + d * z + ty - up * y;
@@ -850,7 +885,7 @@ const createCanvas = (canvas, grid) => {
       else if (cls && mode === 0) color = colors[y < 1 ? 'pc-low' : y < 2.5 ? 'pc-mid' : 'pc-high'];
       else if (cls) color = mode === 2 && key ? clusters[key % clusters.length] : nav;
       ctx.fillStyle = color;
-      ctx.globalAlpha = cls ? 0.88 : 0.5;
+      ctx.globalAlpha = cls ? 0.88 : groundAlpha;
       const size = cls === 3 ? 3 : 1.5;
       ctx.fillRect(Math.round(px), Math.round(py), size, size);
     }
@@ -869,13 +904,20 @@ const createCanvas = (canvas, grid) => {
     if (ping) {
       const age = (performance.now() - ping.start) / 600;
       if (age >= 1) ping = null;
-      else circle(ping.x, ping.z, 0.35 + age);
+      else {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, 1 - age);
+        circle(ping.x, ping.z, 0.35 + age);
+        ctx.restore();
+      }
     }
     circle(ex, ez, 0.85);
     ctx.translate(ex, ez);
     ctx.rotate(state[S.YAW]);
-    ctx.fillStyle = nav;
+    ctx.fillStyle = light ? '#334155' : '#c3cedb';
     ctx.fillRect(-0.45, -0.35, 0.9, 0.7);
+    ctx.fillStyle = nav;
+    ctx.fillRect(-0.38, -0.27, 0.76, 0.54);
     ctx.beginPath();
     ctx.moveTo(1.4, 0);
     ctx.lineTo(0.72, -0.32);
@@ -883,7 +925,7 @@ const createCanvas = (canvas, grid) => {
     ctx.fill();
     ctx.restore();
     const robotX = a * ex + c * ez + tx, robotY = b * ex + d * ez + ty;
-    ctx.strokeStyle = colors.text;
+    ctx.strokeStyle = light ? '#334155' : '#c3cedb';
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(robotX, robotY);
@@ -892,36 +934,81 @@ const createCanvas = (canvas, grid) => {
     ctx.fillStyle = nav;
     ctx.fillRect(robotX - 5, robotY - up * 1.9 - 2, 10, 5);
 
-    ctx.font = '11px monospace';
-    ctx.strokeStyle = track;
-    ctx.lineWidth = 1.3;
-    const occupied = [{ x: robotX, y: robotY - up, h: up + 18 }];
+    const showLabels = labOn || !narrow.matches;
+    const age = state[S.AGE];
+    const placed = [{ l: robotX - 24, r: robotX + 24, t: robotY - up * 2.1 - 8, b: robotY + 18 }];
+    ctx.font = '500 10px "IBM Plex Mono", monospace';
     for (let i = 0; i < state[S.TRACKS]; i++) {
       const t = i * TRACK_STRIDE;
-      const x = tracks[t + 2], z = tracks[t + 3];
+      const coast = tracks[t + 1] > 0;
+      const vx = tracks[t + 4], vz = tracks[t + 5];
+      const x = tracks[t + 2] + vx * age, z = tracks[t + 3] + vz * age;
+      const speed = tracks[t + 11];
       const px = a * x + c * z + tx, py = b * x + d * z + ty;
-      const r = Math.max(5, scale * 0.39), h = up * tracks[t + 7] + r * tilt;
-      ctx.globalAlpha = tracks[t + 1] ? 0.4 : 1;
+      const r = Math.max(5, scale * 0.39), h = up * clamp(tracks[t + 7] + 0.06, 1.2, 1.95) + r * tilt;
+
+      ctx.strokeStyle = track;
+      ctx.lineWidth = 1.3;
+      ctx.globalAlpha = coast ? 0.42 : 0.95;
+      if (coast) ctx.setLineDash([4, 3]);
       ctx.strokeRect(px - r, py - h, r * 2, h + r * tilt);
+
+      // 1.5 秒先の予測方向線
+      const sp = Math.hypot(vx, vz);
+      if (sp > 0.05) {
+        const hLen = Math.max(0.3, speed * 1.5);
+        const hx = x + (vx / sp) * hLen, hz = z + (vz / sp) * hLen;
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.lineTo(a * hx + c * hz + tx, b * hx + d * hz + ty);
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+
       ctx.beginPath();
       ctx.moveTo(px, py);
-      for (let j = 0; j < TRAIL; j++) {
+      for (let j = 1; j < TRAIL; j++) {
         const k = (i * TRAIL + j) * 2;
         ctx.lineTo(a * trails[k] + c * trails[k + 1] + tx, b * trails[k] + d * trails[k + 1] + ty);
       }
       ctx.globalAlpha = 0.35;
       ctx.stroke();
       ctx.globalAlpha = 1;
-      if (!labOn && narrow.matches) continue;
-      const y = py - h - 12;
-      if (px < 26 || px > width - 26 || y < 10 || y > height - 10) continue;
-      if (blocked.some((box) => px > box.l && px < box.r && y > box.t - 4 && y < box.b)) continue;
-      if (occupied.some((p) => Math.abs(px - p.x) < 52 && Math.abs(y - p.y) < p.h + 10)) continue;
-      occupied.push({ x: px, y, h: 10 });
-      ctx.fillStyle = colors.bg;
-      ctx.fillRect(px - 23, y - 9, 46, 18);
+
+      if (!showLabels) continue;
+      const idText = 'ID ' + String(tracks[t]).padStart(2, '0');
+      const subText = coast ? `predicting ${(tracks[t + 8] * 0.1).toFixed(1)} s` : `person ${speed.toFixed(1)} m/s`;
+      const idW = ctx.measureText(idText).width;
+      const subW = ctx.measureText(subText).width;
+      const lw = Math.ceil(idW + 7 + subW + 14);
+      const lh = 19;
+      const half = lw / 2 + 8;
+      const lx = clamp(px, half, Math.max(half, width - half));
+      let ly = py - h - 6;
+      const hits = () => placed.some((b) => lx - lw / 2 < b.r && lx + lw / 2 > b.l && ly - lh < b.b && ly > b.t);
+      for (let stepTry = 0; stepTry < 2 && hits(); stepTry++) ly -= lh + 3;
+      const over = blocked.some((b) => lx > b.l && lx < b.r && ly > b.t && ly < b.b);
+      if (hits() || over || ly < lh + 4 || ly > height - 6) continue;
+      placed.push({ l: lx - lw / 2 - 3, r: lx + lw / 2 + 3, t: ly - lh - 2, b: ly + 2 });
+
+      const bx = Math.round(lx - lw / 2), by = Math.round(ly - lh);
+      ctx.fillStyle = `rgb(${colors.veil} / 0.84)`;
+      ctx.fillRect(bx, by, lw, lh);
+      ctx.strokeStyle = colors.line;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(bx + 0.5, by + 0.5, lw - 1, lh - 1);
       ctx.fillStyle = track;
-      ctx.fillText('ID ' + String(tracks[t]).padStart(2, '0'), px - 17, y + 4);
+      if (coast) {
+        ctx.fillRect(bx, by, 2, 5);
+        ctx.fillRect(bx, by + 7, 2, 5);
+        ctx.fillRect(bx, by + 14, 2, 5);
+      } else {
+        ctx.fillRect(bx, by, 2, lh);
+      }
+      ctx.fillStyle = coast ? colors.muted : colors.text;
+      ctx.fillText(idText, bx + 7, by + 13);
+      ctx.fillStyle = colors.muted;
+      ctx.fillText(subText, bx + 7 + idW + 7, by + 13);
     }
   };
   return {
@@ -1040,8 +1127,11 @@ const setupLidar = async () => {
   // ----- 操作モード（ロボットを動かす・歩行者や障害物を足す） -----
   const lab = $('#lab');
   let labOn = false;
+  let labPaused = false;
   let tool = 'goal';
   let costOn = false;
+  let costWait = 0;
+  let userBoxes = 0;
   // ラベルを出さない領域（見出しの文字・操作パネル・数値の帯の上）
   let blocked = [];
   const measureBlocked = () => {
@@ -1110,7 +1200,7 @@ const setupLidar = async () => {
     const want = labOn
       ? orbit
       : { az: 0.42 + Math.sin(time * 0.05) * 0.5 + pointer.x * 0.22, el: 0.47 - pointer.y * 0.06, dist: patrolDist() };
-    const ease = labOn ? 0.2 : 0.06;
+    const ease = raf ? (labOn ? 0.2 : 0.06) : 1;
     view.az += (want.az - view.az) * ease;
     view.el += (want.el - view.el) * ease;
     view.dist += (want.dist - view.dist) * ease;
@@ -1132,6 +1222,7 @@ const setupLidar = async () => {
   let hudAt = -Infinity;
   const onScan = () => {
     const n = state[S.POINTS];
+    if (costWait > 0 && --costWait === 0 && costOn) graphics.setCost(true);
     graphics.scan(data);
 
     // 数値の表示は 1 秒に 2 回だけ書き換える（毎回だと数字がちらつく）
@@ -1215,8 +1306,8 @@ const setupLidar = async () => {
     }
     raf = requestAnimationFrame(frame);
   };
-  // 一時停止中でも操作モードでは動かす
-  const shouldRun = () => !dead && onScreen && (!paused || labOn);
+  // 操作モードでは独自の停止状態に従い、通常時は自動巡回の停止状態に従う
+  const shouldRun = () => !dead && onScreen && (labOn ? !labPaused : !paused);
   const sync = () => {
     cancelAnimationFrame(raf);
     raf = 0;
@@ -1277,10 +1368,29 @@ const setupLidar = async () => {
   const press = (buttons, active) => buttons.forEach((b) => b.setAttribute('aria-pressed', String(b === active)));
   const setCost = (on) => {
     costOn = on;
-    graphics.setCost(on);
     sim.show_costmap(on ? 1 : 0);
     $('#lab-cost')?.setAttribute('aria-pressed', String(on));
+    if (on && shouldRun()) {
+      // 待機中に ON にした直後は古いコストマップが残ることがあるため、次の更新スキャンで表示する
+      costWait = 1;
+      graphics.setCost(false);
+    } else {
+      costWait = 0;
+      graphics.setCost(on);
+      if (on) graphics.scan(data);
+      if (!dead && !raf) render();
+    }
   };
+  const labPauseBtn = $('#lab-pause');
+  const updateLabPause = () => {
+    if (!labPauseBtn) return;
+    const key = labPaused ? 'lab.resume' : 'lab.pause';
+    labPauseBtn.dataset.i18nAria = key;
+    labPauseBtn.setAttribute('aria-label', tr(key));
+    labPauseBtn.setAttribute('aria-pressed', String(labPaused));
+    labPauseBtn.querySelector('path')?.setAttribute('d', labPaused ? 'M7 5L19 12L7 19Z' : 'M8 5v14M16 5v14');
+  };
+  updateLabPause();
   const more = $('#lab-more');
   const setMore = (on) => {
     lab?.classList.toggle('more', on);
@@ -1288,13 +1398,15 @@ const setupLidar = async () => {
   };
   const setLab = (on) => {
     labOn = on;
+    labPaused = false;
+    updateLabPause();
     hero.classList.toggle('lab-on', on);
     $('#lab-open')?.setAttribute('aria-expanded', String(on));
     if (on) {
       orbit.az = view.az;
       orbit.el = view.el;
       orbit.dist = labDist();
-      hero.scrollIntoView({ block: 'start' });
+      hero.scrollIntoView({ block: 'start', behavior: 'instant' });
       // 開くボタンは隠れるので、フォーカスをパネルへ移す（そのままだとページの先頭に戻ってしまう）
       lab?.focus({ preventScroll: true });
     } else {
@@ -1324,11 +1436,25 @@ const setupLidar = async () => {
     $('#lab-open').onclick = () => setLab(!labOn);
     $('#lab-close')?.addEventListener('click', closeLab);
     document.addEventListener('keydown', (e) => e.key === 'Escape' && labOn && closeLab());
+    // パネルにフォーカスがある間は、矢印キーや +/- でも視点を操作できる
+    lab.addEventListener('keydown', (e) => {
+      if (!labOn) return;
+      if (e.key === 'ArrowLeft') orbit.az -= 0.14;
+      else if (e.key === 'ArrowRight') orbit.az += 0.14;
+      else if (e.key === 'ArrowUp') orbit.el = clamp(orbit.el + 0.08, 0.16, 1.4);
+      else if (e.key === 'ArrowDown') orbit.el = clamp(orbit.el - 0.08, 0.16, 1.4);
+      else if (e.key === '+' || e.key === '=') orbit.dist = clamp(orbit.dist * 0.85, 12, 60);
+      else if (e.key === '-' || e.key === '_') orbit.dist = clamp(orbit.dist * 1.18, 12, 60);
+      else return;
+      e.preventDefault();
+      if (!dead && !raf) render();
+    });
     const viewBtns = [...document.querySelectorAll('[data-view]')];
     viewBtns.forEach((b) =>
       b.addEventListener('click', () => {
         graphics.setMode(Number(b.dataset.view));
         press(viewBtns, b);
+        if (!dead && !raf) render();
       })
     );
     const toolBtns = [...document.querySelectorAll('[data-tool]')];
@@ -1339,16 +1465,28 @@ const setupLidar = async () => {
       })
     );
     $('#lab-cost')?.addEventListener('click', () => setCost(!costOn));
+    labPauseBtn?.addEventListener('click', () => {
+      labPaused = !labPaused;
+      updateLabPause();
+      sync();
+    });
     more?.addEventListener('click', () => {
       setMore(!lab.classList.contains('more'));
       resize(); // 帯の高さが変わるので、シーンの中心を置き直す
       if (!dead && !raf) render();
     });
-    $('#lab-zoom-in')?.addEventListener('click', () => (orbit.dist = clamp(orbit.dist * 0.8, 12, 60)));
-    $('#lab-zoom-out')?.addEventListener('click', () => (orbit.dist = clamp(orbit.dist * 1.25, 12, 60)));
+    $('#lab-zoom-in')?.addEventListener('click', () => {
+      orbit.dist = clamp(orbit.dist * 0.8, 12, 60);
+      if (!dead && !raf) render();
+    });
+    $('#lab-zoom-out')?.addEventListener('click', () => {
+      orbit.dist = clamp(orbit.dist * 1.25, 12, 60);
+      if (!dead && !raf) render();
+    });
     let resets = 0;
     $('#lab-reset')?.addEventListener('click', async () => {
       const mine = ++resets;
+      userBoxes = 0;
       sim.reset();
       sim.show_costmap(costOn ? 1 : 0);
       refresh(true); // 作り直すと配列の場所が変わりうるので、すぐに読み直す
@@ -1361,6 +1499,7 @@ const setupLidar = async () => {
       if (mine !== resets) return;
       hudAt = -Infinity;
       onScan();
+      if (!dead && !raf) render();
     });
 
 
@@ -1371,11 +1510,37 @@ const setupLidar = async () => {
       const ok =
         tool === 'goal' ? sim.set_goal(hit.x, hit.z) : tool === 'walker' ? sim.add_walker(hit.x, hit.z) : sim.add_obstacle(hit.x, hit.z);
       if (!ok) {
-        flashHint(tool === 'goal' ? 'lab.no.goal' : 'lab.no.place');
+        const key =
+          tool === 'goal'
+            ? 'lab.no.goal'
+            : tool === 'walker' && state[S.WALKERS] >= 12
+              ? 'lab.max.walker'
+              : tool === 'box' && userBoxes >= 12
+                ? 'lab.max.box'
+                : 'lab.no.place';
+        flashHint(key);
         return;
+      }
+      if (tool === 'box') userBoxes++;
+      if (labPaused) {
+        labPaused = false;
+        updateLabPause();
+        sync();
       }
       graphics.pingAt(hit.x, hit.z);
     };
+
+    // トラックパッドのピンチズーム（Ctrl + wheel）を視点距離に反映する（通常の縦スクロールは妨げない）
+    canvas.addEventListener(
+      'wheel',
+      (e) => {
+        if (!labOn || !e.ctrlKey) return;
+        e.preventDefault();
+        orbit.dist = clamp(orbit.dist * Math.exp(e.deltaY * 0.008), 12, 60);
+        if (!dead && !raf) render();
+      },
+      { passive: false }
+    );
 
     // ドラッグで視点を回す。押した位置からほとんど動かさずに離したら、クリック（タップ）として扱う。
     // 指は押している間に数ピクセル揺れるので、マウスより遊びを大きく取る。2 本指は拡大・縮小
@@ -1411,7 +1576,10 @@ const setupLidar = async () => {
       if (touches.size === 2) {
         const [a, b] = [...touches.values()];
         const d = Math.hypot(a.x - b.x, a.y - b.y);
-        if (pinch) orbit.dist = clamp((orbit.dist * pinch) / d, 12, 60);
+        if (pinch) {
+          orbit.dist = clamp((orbit.dist * pinch) / d, 12, 60);
+          if (!dead && !raf) render();
+        }
         pinch = d;
         return;
       }
@@ -1419,6 +1587,7 @@ const setupLidar = async () => {
       if (travel < slop(e)) return;
       orbit.az += dx * 0.006;
       orbit.el = clamp(orbit.el + dy * 0.005, 0.16, 1.4);
+      if (!dead && !raf) render();
     });
     const release = (e) => {
       const p = touches.get(e.pointerId);
@@ -1452,7 +1621,7 @@ const setupLidar = async () => {
 
   const onTheme = () => {
     graphics.applyTheme();
-    if (!dead && !raf) render();
+    if (!dead && onScreen) render();
   };
   new MutationObserver(onTheme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', onTheme);
