@@ -1,10 +1,10 @@
 # Contests
 
 ## Ratings
-* [Kaggle](https://www.kaggle.com/menphim): Competitions Expert (2 Silver, 4 Bronze, best 70th / 6,299 teams)
-* SIGNATE: Expert (best rank 303)
+* [Kaggle](https://www.kaggle.com/menphim): Competitions Expert (best overall rank 828, 2 Silver, 4 Bronze)
+* SIGNATE: Expert (best overall rank 303, 1 Silver, 2 Bronze)
 * [AtCoder Algorithm](https://atcoder.jp/users/menphim): Cyan (max rating 1339, best performance 1878)
-* [AtCoder Heuristic](https://atcoder.jp/users/menphim?contestType=heuristic): Green (max rating 996, provisional after 2 rated contests, best performance 1833 (With AI division))
+* [AtCoder Heuristic](https://atcoder.jp/users/menphim?contestType=heuristic): Green (max rating 996 (provisional), best performance 1833 (With AI division))
 
 ## Data Science
 * 158th (Silver) place in Kaggle ARC Prize 2026 - ARC-AGI-2 (2026, 3,543 teams)

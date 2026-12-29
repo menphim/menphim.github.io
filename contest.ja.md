@@ -1,10 +1,10 @@
 # Contests
 
 ## レーティング
-* [Kaggle](https://www.kaggle.com/menphim)：Competitions Expert（銀2・銅4、最高 70位 / 6,299チーム）
-* SIGNATE：Expert（最高順位 303）
+* [Kaggle](https://www.kaggle.com/menphim)：Competitions Expert（最高総合順位 828位、銀2・銅4）
+* SIGNATE：Expert（最高総合順位 303位、銀1・銅2）
 * [AtCoder アルゴリズム](https://atcoder.jp/users/menphim)：水色（最高レーティング 1339、最高パフォーマンス 1878）
-* [AtCoder ヒューリスティック](https://atcoder.jp/users/menphim?contestType=heuristic)：緑（最高レーティング 996、参加2回の暫定値、最高パフォーマンス 1833（With AI 部門））
+* [AtCoder ヒューリスティック](https://atcoder.jp/users/menphim?contestType=heuristic)：緑（最高レーティング 996（暫定）、最高パフォーマンス 1833（With AI 部門））
 
 ## データサイエンス
 * 158位（銀）：Kaggle ARC Prize 2026 - ARC-AGI-2（2026、3,543チーム）

@@ -785,7 +785,8 @@ const buildBoard = (items) => {
 
 // レーティング: ティア名や色名に見本ドットを添える
 const RATING_COLORS = {
-  'competitions expert': '#96508e',
+  'competitions expert': '#8b7eff',
+  expert: '#3f6ea6',
   gray: '#808080', brown: '#804000', green: '#008000', cyan: '#00c0c0', blue: '#0000ff', yellow: '#c0c000', orange: '#ff8000', red: '#ff0000',
   灰色: '#808080', 茶色: '#804000', 緑: '#008000', 水色: '#00c0c0', 青: '#0000ff', 黄色: '#c0c000', 橙: '#ff8000', 赤: '#ff0000',
 };
